@@ -3,7 +3,7 @@
 A small, portable Windows 10 / 11 optimizer focused on gaming: less background RAM use, more CPU/GPU priority for games,
 lower input and network latency, faster-feeling desktop, and a real shutdown so CPU uptime resets on every boot.
 
-**One ~30 KB `.exe`, no install. Every tweak can be undone, and a System Restore point is made before applying.**
+**One ~40 KB `.exe`, no install. Every tweak can be undone, and a System Restore point is made before applying.**
 
 ## Download
 
@@ -32,8 +32,17 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 | Network | Stop uploading updates to other PCs | Less background traffic / jitter |
 | RAM & background | Turn off background apps, Widgets, Edge background mode, telemetry, ads/auto-installed apps | Less RAM and CPU used when idle |
 | RAM & background | *(optional)* Disable SysMain, search indexing | Less RAM/disk use, with trade-offs |
+| Gaming & GPU | No Sticky Keys pop-up in games | Spamming Shift no longer kicks you out of the game |
+| Gaming & GPU | *(optional)* Turn off Memory Integrity | Often +5-10% FPS, at the cost of kernel-malware protection |
+| RAM & background | Disable Recall | No AI screenshots of everything you do (Copilot+ PCs) |
 | Boot & speed | Disable Fast Startup | Real shutdown: uptime resets each boot, fewer odd bugs |
 | Boot & speed | Snappier menus and animations | Desktop feels faster |
+| Boot & speed | No web results in Start search | Faster, local-only search |
+| Boot & speed | *(optional)* Transparency off, hibernation off | Less GPU use / several GB of disk back |
+| Cleanup | Delete temp files, *(optional)* old Windows Update files | Free disk space |
+| Remove preinstalled apps | Clipchamp, News, Weather, Get Help, Tips, Solitaire, Feedback Hub, Maps, Mail & Calendar, Office hub, To Do, Power Automate, Copilot, Family, Movies & TV, Mixed Reality, 3D Viewer, People, Skype, Dev Home, Candy Crush; *(optional)* Outlook, Teams, Phone Link, Quick Assist | Less clutter, less background RAM. Undo reinstalls from the Microsoft Store where Microsoft still offers the app |
+
+The Microsoft Store, Edge, Xbox apps (needed for Game Pass / Game Bar), Photos, Calculator, Paint, Notepad, Camera, Snipping Tool and Media Player are never removed.
 
 **Startup apps...** opens Windows' own startup list: turning off apps there is the biggest win for "usable right after boot".
 

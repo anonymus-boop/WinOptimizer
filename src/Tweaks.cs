@@ -32,6 +32,18 @@ public static class Tweaks
     static string Del(string key, string name) { return "reg delete \"" + key + "\" /v \"" + name + "\" /f"; }
     static string Ps(string script) { return "powershell -NoProfile -ExecutionPolicy Bypass -Command \"" + script + "\""; }
     static string[] L(params string[] lines) { return lines; }
+    static string Nothing(string why) { return "echo " + why; }
+
+    // Removes a preinstalled Store app for all users and stops it coming back for new users.
+    // Undo reinstalls it from the Microsoft Store via winget when the Store still has it.
+    static Tweak App(string name, bool recommended, string desc, string package, string storeId)
+    {
+        return new Tweak("Remove preinstalled apps", "Remove " + name, recommended, desc,
+            L(Ps("Get-AppxPackage -AllUsers -Name '" + package + "' | Remove-AppxPackage -AllUsers; " +
+                 "Get-AppxProvisionedPackage -Online | Where-Object DisplayName -like '" + package + "' | Remove-AppxProvisionedPackage -Online | Out-Null")),
+            L(storeId == null ? Nothing("Microsoft no longer offers " + name + " in the Store - nothing to reinstall.")
+                              : "winget install --id " + storeId + " --source msstore --silent --accept-package-agreements --accept-source-agreements"));
+    }
 
     public static readonly Tweak[] All =
     {
@@ -64,6 +76,16 @@ public static class Tweaks
               Str(GAMES, "SFIO Priority", "High"), Dword(MM, "SystemResponsiveness", "10")),
             L(Dword(GAMES, "Priority", "2"), Str(GAMES, "Scheduling Category", "Medium"), Str(GAMES, "SFIO Priority", "Normal"),
               Dword(MM, "SystemResponsiveness", "20"))),
+        new Tweak("Gaming & GPU", "No Sticky Keys pop-up in games", true,
+            "Pressing Shift 5 times (or holding it) no longer throws you out of the game with an accessibility pop-up.",
+            L(Str(@"HKCU\Control Panel\Accessibility\StickyKeys", "Flags", "506"), Str(@"HKCU\Control Panel\Accessibility\Keyboard Response", "Flags", "122"),
+              Str(@"HKCU\Control Panel\Accessibility\ToggleKeys", "Flags", "58")),
+            L(Str(@"HKCU\Control Panel\Accessibility\StickyKeys", "Flags", "510"), Str(@"HKCU\Control Panel\Accessibility\Keyboard Response", "Flags", "126"),
+              Str(@"HKCU\Control Panel\Accessibility\ToggleKeys", "Flags", "62"))),
+        new Tweak("Gaming & GPU", "Turn off Memory Integrity (more FPS, less security)", false,
+            "Often +5-10% FPS. Lowers protection against kernel malware; some anti-cheats (e.g. Valorant/FACEIT) may ask for it back. Restart.",
+            L(Dword(@"HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", "0")),
+            L(Dword(@"HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", "1"))),
 
         // ---------- Latency & input ----------
         new Tweak("Latency & input", "Boost the app in front", true,
@@ -118,6 +140,10 @@ public static class Tweaks
             "Stops Windows silently installing promoted apps and showing tips/suggestions.",
             L(Dword(CDM, "SilentInstalledAppsEnabled", "0"), Dword(CDM, "SystemPaneSuggestionsEnabled", "0"), Dword(CDM, "SubscribedContent-338389Enabled", "0")),
             L(Dword(CDM, "SilentInstalledAppsEnabled", "1"), Dword(CDM, "SystemPaneSuggestionsEnabled", "1"), Dword(CDM, "SubscribedContent-338389Enabled", "1"))),
+        new Tweak("RAM & background", "Disable Recall (AI screenshots)", true,
+            "Copilot+ PCs: stops Windows taking and analysing screenshots of everything you do. Saves RAM, CPU and disk.",
+            L(Dword(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", "1"), Dword(@"HKCU\Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", "1")),
+            L(Del(@"HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis"), Del(@"HKCU\Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis"))),
         new Tweak("RAM & background", "Disable SysMain (Superfetch)", false,
             "Only if Windows is on an SSD. Less RAM/disk use; apps may open slightly slower the first time.",
             L("sc config SysMain start= disabled", "sc stop SysMain"),
@@ -138,6 +164,55 @@ public static class Tweaks
               Dword(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarAnimations", "0")),
             L(Str(@"HKCU\Control Panel\Desktop", "MenuShowDelay", "400"), Str(@"HKCU\Control Panel\Desktop\WindowMetrics", "MinAnimate", "1"),
               Dword(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarAnimations", "1"))),
+        new Tweak("Boot & speed", "No web results in Start menu search", true,
+            "Start search only looks on your PC: faster results, no Bing traffic in the background.",
+            L(Dword(@"HKCU\Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", "1")),
+            L(Del(@"HKCU\Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions"))),
+        new Tweak("Boot & speed", "Turn off transparency effects", false,
+            "Slightly less GPU/RAM use by the desktop. Taskbar and Start look solid instead of see-through.",
+            L(Dword(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", "0")),
+            L(Dword(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", "1"))),
+        new Tweak("Boot & speed", "Turn off hibernation", false,
+            "Deletes hiberfil.sys (frees several GB of disk). Laptops lose the Hibernate option; Sleep still works.",
+            L("powercfg -h off"),
+            L("powercfg -h on")),
+
+        // ---------- Cleanup (one-time actions) ----------
+        new Tweak("Cleanup", "Delete temporary files", true,
+            "Clears your and Windows' Temp folders. Files in use are skipped.",
+            L(Ps("Remove-Item -Path ($env:TEMP + '\\*'),($env:SystemRoot + '\\Temp\\*') -Recurse -Force -ErrorAction SilentlyContinue; exit 0")),
+            L(Nothing("Temp files are not needed - nothing to undo."))),
+        new Tweak("Cleanup", "Delete old Windows Update files", false,
+            "Frees 1-10 GB. Takes 5-15 minutes; installed updates can no longer be uninstalled afterwards.",
+            L("Dism /Online /Cleanup-Image /StartComponentCleanup /ResetBase"),
+            L(Nothing("Old update files cannot be restored - nothing to undo."))),
+
+        // ---------- Remove preinstalled apps (Store, Edge, Xbox, Photos, Calculator, Paint, Notepad, Camera are kept) ----------
+        App("Clipchamp", true, "Video editor nobody asked for.", "Clipchamp.Clipchamp", "9P1J8S7CCWWT"),
+        App("Microsoft News", true, "News feed app.", "Microsoft.BingNews", "9WZDNCRFHVFW"),
+        App("MSN Weather", true, "Weather app.", "Microsoft.BingWeather", "9WZDNCRFJ3Q2"),
+        App("Get Help", true, "Microsoft support chat app.", "Microsoft.GetHelp", "9PKDZBMV1H3T"),
+        App("Tips", true, "Windows tips app.", "Microsoft.Getstarted", null),
+        App("Solitaire Collection", true, "Card games with ads.", "Microsoft.MicrosoftSolitaireCollection", null),
+        App("Feedback Hub", true, "Sends feedback to Microsoft.", "Microsoft.WindowsFeedbackHub", "9NBLGGH4R32N"),
+        App("Maps", true, "Offline maps app (retired by Microsoft).", "Microsoft.WindowsMaps", null),
+        App("Mail and Calendar", true, "Old mail app, replaced by Outlook.", "microsoft.windowscommunicationsapps", "9WZDNCRFHVQM"),
+        App("Microsoft 365 (Office) hub", true, "Launcher/ad for Office. Installed Word/Excel stay.", "Microsoft.MicrosoftOfficeHub", "9WZDNCRD29V9"),
+        App("Microsoft To Do", true, "Task list app.", "Microsoft.Todos", "9NBLGGH5R558"),
+        App("Power Automate", true, "Office automation tool.", "Microsoft.PowerAutomateDesktop", "9NFTCH6J7FHV"),
+        App("Copilot", true, "AI assistant app.", "Microsoft.Copilot", "9NHT9RB2F4HD"),
+        App("Family Safety", true, "Parental controls app. Keep it if you use parental controls.", "MicrosoftCorporationII.MicrosoftFamily", "9PDJDJS743XF"),
+        App("Movies & TV", true, "Old video player (Media Player stays).", "Microsoft.ZuneVideo", "9WZDNCRFJ3P2"),
+        App("Mixed Reality Portal", true, "VR headset portal.", "Microsoft.MixedReality.Portal", "9NG1H8B3ZC7M"),
+        App("3D Viewer", true, "3D model viewer (retired).", "Microsoft.Microsoft3DViewer", null),
+        App("People", true, "Old contacts app (retired).", "Microsoft.People", null),
+        App("Skype", true, "Skype was shut down by Microsoft in 2025.", "Microsoft.SkypeApp", null),
+        App("Dev Home", true, "Developer dashboard (retired).", "Microsoft.Windows.DevHome", null),
+        App("Candy Crush and other King games", true, "Pre-installed ad games.", "King.com.*", null),
+        App("Outlook (new)", false, "Only if you don't use it for email.", "Microsoft.OutlookForWindows", "9NRX63209R7B"),
+        App("Teams", false, "Only if you don't use Teams for school/work.", "MSTeams", "XP8BT8DW290MPQ"),
+        App("Phone Link", false, "Only if you don't connect your phone to the PC.", "Microsoft.YourPhone", "9NMPJ99VJBWV"),
+        App("Quick Assist", false, "Remote help tool. Scammers often ask people to open it.", "MicrosoftCorporationII.QuickAssist", "9P7BP5VNWKX5"),
     };
 
     // Returns problems found in the table; empty list = OK. Used by tests\SelfTest.cs.
