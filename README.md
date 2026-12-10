@@ -1,0 +1,60 @@
+# WinOptimizer
+
+A small, portable Windows 10 / 11 optimizer focused on gaming: less background RAM use, more CPU/GPU priority for games,
+lower input and network latency, faster-feeling desktop, and a real shutdown so CPU uptime resets on every boot.
+
+**One ~30 KB `.exe`, no install. Every tweak can be undone, and a System Restore point is made before applying.**
+
+## Download
+
+👉 **[Download WinOptimizer.exe from the latest release](../../releases/latest)**
+
+1. Run `WinOptimizer.exe` and click **Yes** when Windows asks for admin rights.
+2. If SmartScreen says "Windows protected your PC", click **More info → Run anyway** (the exe is not code-signed).
+3. Recommended tweaks are already ticked. Click **Apply selected**, then **Restart PC**.
+4. Changed your mind? Tick the tweak and click **Undo selected**.
+
+## What it does
+
+| Group | Tweak | Why |
+|---|---|---|
+| Power | Ultimate Performance power plan | Max CPU clocks, no core parking |
+| Power | Disable power throttling | Windows stops slowing "background" apps |
+| Gaming & GPU | Game Mode on | Game gets priority, updates paused while playing |
+| Gaming & GPU | Hardware-accelerated GPU scheduling | Lower GPU latency, slightly more FPS |
+| Gaming & GPU | Disable Game DVR background recording | Frees FPS and RAM |
+| Gaming & GPU | Give games CPU & GPU priority | Multimedia scheduler favours games |
+| Latency & input | Boost the app in front | Longer CPU time slices for the active window |
+| Latency & input | Turn off mouse acceleration | 1:1 aim |
+| Latency & input | Disable Nagle's algorithm | Small packets sent immediately |
+| Network | Cloudflare DNS 1.1.1.1 | Faster website lookups |
+| Network | Remove network throttling | No packet limit while media plays |
+| Network | Stop uploading updates to other PCs | Less background traffic / jitter |
+| RAM & background | Turn off background apps, Widgets, Edge background mode, telemetry, ads/auto-installed apps | Less RAM and CPU used when idle |
+| RAM & background | *(optional)* Disable SysMain, search indexing | Less RAM/disk use, with trade-offs |
+| Boot & speed | Disable Fast Startup | Real shutdown: uptime resets each boot, fewer odd bugs |
+| Boot & speed | Snappier menus and animations | Desktop feels faster |
+
+**Startup apps...** opens Windows' own startup list: turning off apps there is the biggest win for "usable right after boot".
+
+### What it deliberately does *not* do
+- No "RAM cleaner". The memory Task Manager shows as used is mostly cache that Windows frees instantly when a game needs it;
+  emptying it makes the PC slower.
+- No placebo registry tweaks, nothing that breaks Windows Update, Defender or the Store.
+
+## Build it yourself / edit it
+
+All tweaks live in [`src/Tweaks.cs`](src/Tweaks.cs) as plain `cmd` commands (apply + undo). Add or change one, then run:
+
+```
+build.cmd
+```
+
+It uses the C# compiler that is already part of Windows (no Visual Studio needed) and runs a self-test.
+Pushing a tag like `v1.0.1` makes GitHub Actions build it and attach the exe to a new release.
+
+Design notes: [`docs/superpowers/specs/2026-12-10-win-optimizer-design.md`](docs/superpowers/specs/2026-12-10-win-optimizer-design.md)
+
+## License
+
+MIT

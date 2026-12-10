@@ -1,0 +1,20 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: .\build.cmd
+        shell: cmd
+      - name: Attach exe to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.ref_name }}" WinOptimizer.exe --clobber \
+            || gh release create "${{ github.ref_name }}" WinOptimizer.exe --generate-notes
