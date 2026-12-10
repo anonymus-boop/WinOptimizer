@@ -2,110 +2,306 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
+using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 public class MainForm : Form
 {
-    readonly ListView list = new ListView();
+    static readonly Color Bg = Color.FromArgb(22, 22, 28), Side = Color.FromArgb(28, 28, 36),
+        Card = Color.FromArgb(34, 34, 43), CardHover = Color.FromArgb(42, 42, 53),
+        Fg = Color.FromArgb(237, 237, 242), Muted = Color.FromArgb(154, 154, 174),
+        Accent = Color.FromArgb(124, 92, 255), AccentHot = Color.FromArgb(143, 117, 255), Off = Color.FromArgb(58, 58, 72);
+    const string AllGroups = "All tweaks";
+    const TextFormatFlags TextFlags = TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+
+    readonly HashSet<Tweak> chosen = new HashSet<Tweak>();
+    readonly ListBox list = new ListBox();
     readonly TextBox log = new TextBox();
-    readonly FlowLayoutPanel buttons = new FlowLayoutPanel();
+    readonly Label title = new Label(), count = new Label(), status = new Label();
+    readonly List<Nav> navs = new List<Nav>();
+    readonly List<Control> inputs = new List<Control>();
+    readonly Font nameFont = new Font("Segoe UI Semibold", 10.5f), badgeFont = new Font("Segoe UI", 7f, FontStyle.Bold);
+    readonly float scale;
+    int hover = -1;
+
+    int P(int px) { return (int)Math.Round(px * scale); }   // DPI-scale a 96-dpi pixel size
 
     public MainForm()
     {
+        using (var g = CreateGraphics()) scale = g.DpiX / 96f;
         Text = "WinOptimizer";
-        Font = new Font("Segoe UI", 9f);
-        AutoScaleMode = AutoScaleMode.Font;
-        ClientSize = new Size(960, 680);
+        Font = new Font("Segoe UI", 9.5f);
+        BackColor = Bg;
+        ForeColor = Fg;
+        ClientSize = new Size(P(1120), P(740));
+        MinimumSize = new Size(P(900), P(600));
         StartPosition = FormStartPosition.CenterScreen;
+        Icon = MakeIcon();
+        foreach (var t in Tweaks.All) if (t.Recommended) chosen.Add(t);
 
-        var intro = new Label
-        {
-            Text = "Tick what you want, then click Apply. A System Restore point is made first, and every tweak can be undone.\r\n" +
-                   "Restart the PC afterwards so everything takes effect.",
-            AutoSize = true, Padding = new Padding(4, 8, 4, 8)
-        };
+        // ----- main area: header, tweak list, log, buttons -----
+        var main = new Panel { Dock = DockStyle.Fill, BackColor = Bg, Padding = new Padding(P(24), P(18), P(24), P(14)) };
 
-        list.View = View.Details;
-        list.CheckBoxes = true;
-        list.FullRowSelect = true;
+        list.DrawMode = DrawMode.OwnerDrawFixed;
+        list.ItemHeight = P(64);
+        list.BorderStyle = BorderStyle.None;
+        list.BackColor = Bg;
+        list.IntegralHeight = false;
         list.Dock = DockStyle.Fill;
-        list.Columns.Add("Tweak", 300);
-        list.Columns.Add("What it does", 620);
-        var groups = new Dictionary<string, ListViewGroup>();
-        foreach (var t in Tweaks.All)
-        {
-            ListViewGroup g;
-            if (!groups.TryGetValue(t.Group, out g)) { g = new ListViewGroup(t.Group); groups[t.Group] = g; list.Groups.Add(g); }
-            var item = new ListViewItem(new[] { t.Name, t.Desc }, g) { Tag = t, Checked = t.Recommended, ToolTipText = t.Desc };
-            list.Items.Add(item);
-        }
-        list.ShowItemToolTips = true;
-
-        buttons.Dock = DockStyle.Fill;
-        buttons.AutoSize = true;
-        AddButton("Apply selected", delegate { Run(true); });
-        AddButton("Undo selected", delegate { Run(false); });
-        AddButton("Select recommended", delegate { foreach (ListViewItem i in list.Items) i.Checked = ((Tweak)i.Tag).Recommended; });
-        AddButton("Select none", delegate { foreach (ListViewItem i in list.Items) i.Checked = false; });
-        AddButton("Startup apps...", delegate { Process.Start("ms-settings:startupapps"); });
-        AddButton("Restart PC", delegate
-        {
-            if (MessageBox.Show(this, "Restart now? Save your work first.", "WinOptimizer", MessageBoxButtons.YesNo) == DialogResult.Yes)
-                Process.Start(new ProcessStartInfo("shutdown", "/r /t 0") { CreateNoWindow = true, UseShellExecute = false });
-        });
+        list.DrawItem += DrawRow;
+        list.MouseDown += delegate(object o, MouseEventArgs e) { int i = RowAt(e.Location); if (i >= 0 && e.Button == MouseButtons.Left) Toggle(i); };
+        list.MouseMove += delegate(object o, MouseEventArgs e) { SetHover(RowAt(e.Location)); };
+        list.MouseLeave += delegate { SetHover(-1); };
+        list.KeyDown += delegate(object o, KeyEventArgs e) { if (e.KeyCode == Keys.Space && list.SelectedIndex >= 0) { Toggle(list.SelectedIndex); e.Handled = true; } };
+        list.SelectedIndexChanged += delegate { list.Invalidate(); };
+        list.HandleCreated += delegate { SetWindowTheme(list.Handle, "DarkMode_Explorer", null); };
+        inputs.Add(list);
 
         log.Multiline = true;
         log.ReadOnly = true;
         log.ScrollBars = ScrollBars.Vertical;
-        log.Dock = DockStyle.Fill;
+        log.BorderStyle = BorderStyle.None;
+        log.BackColor = Side;
+        log.ForeColor = Muted;
         log.Font = new Font("Consolas", 9f);
+        log.Dock = DockStyle.Fill;
+        log.Text = "Results appear here after you click Apply or Undo.\r\n";
+        log.HandleCreated += delegate { SetWindowTheme(log.Handle, "DarkMode_Explorer", null); };
+        var logWrap = new Panel { Dock = DockStyle.Bottom, Height = P(120), Padding = new Padding(0, P(12), 0, 0), BackColor = Bg };
+        var logInner = new Panel { Dock = DockStyle.Fill, BackColor = Side, Padding = new Padding(P(10), P(8), P(4), P(8)) };
+        logInner.Controls.Add(log);
+        logWrap.Controls.Add(logInner);
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 160));
-        layout.Controls.Add(intro, 0, 0);
-        layout.Controls.Add(list, 0, 1);
-        layout.Controls.Add(buttons, 0, 2);
-        layout.Controls.Add(log, 0, 3);
-        Controls.Add(layout);
+        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(58), Padding = new Padding(0, P(14), 0, 0), BackColor = Bg, WrapContents = false };
+        footer.Controls.Add(Btn("Apply selected", true, delegate { Run(true); }));
+        footer.Controls.Add(Btn("Undo selected", false, delegate { Run(false); }));
+        footer.Controls.Add(Btn("Select recommended", false, delegate { chosen.Clear(); foreach (var t in Tweaks.All) if (t.Recommended) chosen.Add(t); Changed(); }));
+        footer.Controls.Add(Btn("Select none", false, delegate { chosen.Clear(); Changed(); }));
+        status.AutoSize = true;
+        status.ForeColor = Muted;
+        status.UseMnemonic = false;
+        status.Margin = new Padding(P(8), P(10), 0, 0);
+        footer.Controls.Add(status);
+
+        var header = new Panel { Dock = DockStyle.Top, Height = P(74), BackColor = Bg };
+        title.Font = new Font("Segoe UI Semibold", 18f);
+        title.ForeColor = Fg;
+        title.UseMnemonic = false;
+        title.Dock = DockStyle.Top;
+        title.Height = P(40);
+        count.ForeColor = Muted;
+        count.UseMnemonic = false;
+        count.Dock = DockStyle.Top;
+        count.Height = P(26);
+        header.Controls.Add(count);
+        header.Controls.Add(title);
+
+        // WinForms docks the first-added control last, so Fill goes first.
+        main.Controls.Add(list);
+        main.Controls.Add(logWrap);
+        main.Controls.Add(footer);
+        main.Controls.Add(header);
+
+        // ----- sidebar: brand, categories, extra actions -----
+        var side = new Panel { Dock = DockStyle.Left, Width = P(240), BackColor = Side, Padding = new Padding(P(14), P(18), P(14), P(14)) };
+        var navPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side, AutoScroll = true };
+        var groups = new List<string> { AllGroups };
+        foreach (var t in Tweaks.All) if (!groups.Contains(t.Group)) groups.Add(t.Group);
+        foreach (var g in groups) { var n = new Nav(g, this); navs.Add(n); inputs.Add(n); navPanel.Controls.Add(n); }
+
+        var extras = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(96), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side };
+        foreach (var b in new[] {
+            Btn("Startup apps...", false, delegate { Process.Start("ms-settings:startupapps"); }),
+            Btn("Restart PC", false, delegate
+            {
+                if (MessageBox.Show(this, "Restart now? Save your work first.", "WinOptimizer", MessageBoxButtons.YesNo) == DialogResult.Yes)
+                    Process.Start(new ProcessStartInfo("shutdown", "/r /t 0") { CreateNoWindow = true, UseShellExecute = false });
+            }) })
+        {
+            b.AutoSize = false;
+            b.Size = new Size(P(212), P(38));
+            b.TextAlign = ContentAlignment.MiddleLeft;
+            b.Margin = new Padding(0, 0, 0, P(6));
+            extras.Controls.Add(b);
+        }
+
+        var tagline = new Label { Text = "Gaming & speed tweaks", ForeColor = Muted, Dock = DockStyle.Top, Height = P(34), UseMnemonic = false };
+        var brand = new Label { Text = "WinOptimizer", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Fg, Dock = DockStyle.Top, Height = P(36) };
+        side.Controls.Add(navPanel);
+        side.Controls.Add(extras);
+        side.Controls.Add(tagline);
+        side.Controls.Add(brand);
+
+        Controls.Add(main);
+        Controls.Add(side);
+        ShowGroup(AllGroups);
     }
 
-    void AddButton(string text, EventHandler onClick)
+    // ---------- list ----------
+    void ShowGroup(string group)
     {
-        var b = new Button { Text = text, AutoSize = true, Padding = new Padding(6, 2, 6, 2) };
-        b.Click += onClick;
-        buttons.Controls.Add(b);
+        title.Text = group;
+        list.BeginUpdate();
+        list.Items.Clear();
+        foreach (var t in Tweaks.All) if (group == AllGroups || t.Group == group) list.Items.Add(t);
+        list.EndUpdate();
+        hover = -1;
+        foreach (var n in navs) { n.Selected = n.Group == group; n.Invalidate(); }
+        Changed();
     }
 
+    void Changed()
+    {
+        count.Text = chosen.Count + " of " + Tweaks.All.Length + " selected   ·   a System Restore point is made before applying   ·   everything can be undone";
+        foreach (var n in navs) n.Invalidate();
+        list.Invalidate();
+    }
+
+    string CountText(string group)
+    {
+        int on = 0, all = 0;
+        foreach (var t in Tweaks.All) if (group == AllGroups || t.Group == group) { all++; if (chosen.Contains(t)) on++; }
+        return on + "/" + all;
+    }
+
+    int RowAt(Point p)
+    {
+        int i = list.IndexFromPoint(p);
+        return i >= 0 && list.GetItemRectangle(i).Contains(p) ? i : -1;
+    }
+
+    void Toggle(int i)
+    {
+        var t = (Tweak)list.Items[i];
+        if (!chosen.Remove(t)) chosen.Add(t);
+        Changed();
+    }
+
+    void SetHover(int i)
+    {
+        if (i == hover) return;
+        int old = hover;
+        hover = i;
+        if (old >= 0 && old < list.Items.Count) list.Invalidate(list.GetItemRectangle(old));
+        if (i >= 0) list.Invalidate(list.GetItemRectangle(i));
+    }
+
+    void DrawRow(object sender, DrawItemEventArgs e)
+    {
+        if (e.Index < 0) return;
+        var t = (Tweak)list.Items[e.Index];
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var b = new SolidBrush(Bg)) g.FillRectangle(b, e.Bounds);
+
+        var card = new Rectangle(e.Bounds.X, e.Bounds.Y + P(3), e.Bounds.Width - P(6), e.Bounds.Height - P(6));
+        using (var path = Round(card, P(10)))
+        {
+            using (var b = new SolidBrush(e.Index == hover ? CardHover : Card)) g.FillPath(b, path);
+            if (list.Focused && e.Index == list.SelectedIndex)   // keyboard focus ring
+                using (var pen = new Pen(Color.FromArgb(150, Accent), P(1))) g.DrawPath(pen, path);
+        }
+
+        bool on = chosen.Contains(t);
+        var sw = new Rectangle(card.X + P(18), card.Y + (card.Height - P(22)) / 2, P(42), P(22));
+        using (var path = Round(sw, P(11))) using (var b = new SolidBrush(on ? Accent : Off)) g.FillPath(b, path);
+        int k = P(16);
+        using (var b = new SolidBrush(on ? Color.White : Color.FromArgb(170, 170, 186)))
+            g.FillEllipse(b, on ? sw.Right - k - P(3) : sw.X + P(3), sw.Y + P(3), k, k);
+
+        int x = sw.Right + P(18), w = card.Right - x - P(18);
+        int nameW = Math.Min(w, TextRenderer.MeasureText(g, t.Name, nameFont, Size.Empty, TextFormatFlags.NoPrefix).Width);
+        TextRenderer.DrawText(g, t.Name, nameFont, new Rectangle(x, card.Y + P(8), w, P(24)), Fg, TextFlags);
+        TextRenderer.DrawText(g, t.Desc, Font, new Rectangle(x, card.Y + P(32), w, P(22)), Muted, TextFlags);
+
+        int bx = x + nameW + P(8);
+        if (t.Recommended) bx = Badge(g, "RECOMMENDED", bx, card.Y + P(12), Color.FromArgb(48, 124, 92, 255), Color.FromArgb(178, 160, 255));
+        if (title.Text == AllGroups) Badge(g, t.Group.ToUpperInvariant(), bx, card.Y + P(12), Color.FromArgb(44, 44, 56), Muted);
+    }
+
+    int Badge(Graphics g, string text, int x, int y, Color back, Color fore)
+    {
+        var size = TextRenderer.MeasureText(g, text, badgeFont, Size.Empty, TextFormatFlags.NoPrefix);
+        var r = new Rectangle(x, y, size.Width + P(4), P(17));
+        using (var path = Round(r, P(8))) using (var b = new SolidBrush(back)) g.FillPath(b, path);
+        TextRenderer.DrawText(g, text, badgeFont, r, fore, TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        return r.Right + P(6);
+    }
+
+    static GraphicsPath Round(Rectangle r, int radius)
+    {
+        int d = radius * 2;
+        var p = new GraphicsPath();
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    Button Btn(string text, bool primary, EventHandler onClick)
+    {
+        var b = new Button
+        {
+            Text = text, UseMnemonic = false, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
+            AutoSize = true, MinimumSize = new Size(0, P(38)), Padding = new Padding(P(12), 0, P(12), 0), Margin = new Padding(0, 0, P(8), 0),
+            BackColor = primary ? Accent : Card, ForeColor = Fg,
+            Font = primary ? new Font("Segoe UI Semibold", 10f) : Font
+        };
+        b.FlatAppearance.BorderSize = 0;
+        b.FlatAppearance.MouseOverBackColor = primary ? AccentHot : CardHover;
+        b.FlatAppearance.MouseDownBackColor = primary ? Accent : Off;
+        b.Click += onClick;
+        inputs.Add(b);
+        return b;
+    }
+
+    // Accent tile with a lightning bolt, drawn in code so the exe needs no icon file.
+    static Icon MakeIcon()
+    {
+        using (var bmp = new Bitmap(64, 64))
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = Round(new Rectangle(2, 2, 60, 60), 14)) using (var b = new SolidBrush(Accent)) g.FillPath(b, path);
+            g.FillPolygon(Brushes.White, new[] { new Point(36, 8), new Point(16, 36), new Point(30, 36), new Point(26, 56), new Point(48, 26), new Point(34, 26) });
+            return Icon.FromHandle(bmp.GetHicon());
+        }
+    }
+
+    // ---------- applying ----------
     async void Run(bool apply)
     {
-        var chosen = new List<Tweak>();
-        foreach (ListViewItem i in list.CheckedItems) chosen.Add((Tweak)i.Tag);
-        if (chosen.Count == 0) { MessageBox.Show(this, "Tick at least one tweak first.", "WinOptimizer"); return; }
+        var todo = Tweaks.All.Where(chosen.Contains).ToList();
+        if (todo.Count == 0) { MessageBox.Show(this, "Turn on at least one tweak first.", "WinOptimizer"); return; }
 
-        buttons.Enabled = false;
-        list.Enabled = false;
+        foreach (var c in inputs) c.Enabled = false;
+        log.Clear();
         await Task.Run(delegate
         {
             if (apply)
             {
+                Status("Creating a System Restore point...");
                 Log("Creating a System Restore point (can take a minute; Windows allows one per 24 h)...");
                 Exec(Tweaks.RestorePoint);
             }
-            foreach (var t in chosen)
+            for (int i = 0; i < todo.Count; i++)
             {
+                var t = todo[i];
+                Status((apply ? "Applying " : "Undoing ") + (i + 1) + " of " + todo.Count + ": " + t.Name);
                 Log((apply ? "APPLY  " : "UNDO   ") + t.Name);
                 foreach (var cmd in apply ? t.Apply : t.Undo) Exec(cmd);
             }
         });
         Log("Done. Restart your PC so everything takes effect.");
-        buttons.Enabled = true;
-        list.Enabled = true;
+        Status("Done - restart your PC so everything takes effect.");
+        foreach (var c in inputs) c.Enabled = true;
     }
 
     // Runs one cmd.exe line; logs only failures so the log stays readable.
@@ -132,9 +328,57 @@ public class MainForm : Form
         catch (Exception ex) { Log("    ! " + ex.Message + " (" + cmd + ")"); }
     }
 
-    void Log(string line)
+    void Ui(Action a) { if (InvokeRequired) BeginInvoke(a); else a(); }
+    void Log(string line) { Ui(delegate { log.AppendText(line + "\r\n"); }); }
+    void Status(string text) { Ui(delegate { status.Text = text; }); }
+
+    // ---------- dark window chrome ----------
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
+
+    protected override void OnHandleCreated(EventArgs e)
     {
-        if (InvokeRequired) { BeginInvoke(new Action<string>(Log), line); return; }
-        log.AppendText(line + "\r\n");
+        base.OnHandleCreated(e);
+        int dark = 1;
+        DwmSetWindowAttribute(Handle, 20, ref dark, 4);   // dark title bar (Win10 20H1+ / Win11); ignored elsewhere
+    }
+
+    // Sidebar category entry: name on the left, "selected/total" on the right.
+    class Nav : Control
+    {
+        public readonly string Group;
+        public bool Selected;
+        readonly MainForm form;
+        bool hot;
+
+        public Nav(string group, MainForm f)
+        {
+            Group = group; form = f;
+            DoubleBuffered = true;
+            Cursor = Cursors.Hand;
+            Font = f.Font;
+            Size = new Size(f.P(212), f.P(40));
+            Margin = new Padding(0, 0, 0, f.P(2));
+            TabStop = true;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hot = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); }
+        protected override void OnClick(EventArgs e) { Focus(); form.ShowGroup(Group); }
+        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) form.ShowGroup(Group); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Selected ? Color.FromArgb(40, 36, 66) : hot || Focused ? Color.FromArgb(36, 36, 46) : Side);
+            if (Selected) using (var b = new SolidBrush(Accent)) g.FillRectangle(b, 0, form.P(9), form.P(3), Height - form.P(18));
+            var r = new Rectangle(form.P(14), 0, Width - form.P(26), Height);
+            string n = form.CountText(Group);
+            int countW = TextRenderer.MeasureText(g, n, Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
+            TextRenderer.DrawText(g, Group, Font, new Rectangle(r.X, 0, r.Width - countW - form.P(6), Height), Selected ? Fg : Color.FromArgb(200, 200, 214), TextFlags);
+            TextRenderer.DrawText(g, n, Font, r, Muted, TextFormatFlags.NoPrefix | TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+        }
     }
 }

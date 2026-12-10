@@ -3,7 +3,7 @@
 A small, portable Windows 10 / 11 optimizer focused on gaming: less background RAM use, more CPU/GPU priority for games,
 lower input and network latency, faster-feeling desktop, and a real shutdown so CPU uptime resets on every boot.
 
-**One ~40 KB `.exe`, no install. Every tweak can be undone, and a System Restore point is made before applying.**
+**One ~50 KB `.exe`, no install. Every tweak can be undone, and a System Restore point is made before applying.**
 
 ## Download
 
@@ -11,8 +11,8 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 
 1. Run `WinOptimizer.exe` and click **Yes** when Windows asks for admin rights.
 2. If SmartScreen says "Windows protected your PC", click **More info → Run anyway** (the exe is not code-signed).
-3. Recommended tweaks are already ticked. Click **Apply selected**, then **Restart PC**.
-4. Changed your mind? Tick the tweak and click **Undo selected**.
+3. Recommended tweaks are already switched on. Pick a category on the left to review them, click **Apply selected**, then **Restart PC**.
+4. Changed your mind? Switch on just that tweak and click **Undo selected**.
 
 ## What it does
 
@@ -40,7 +40,7 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 | Boot & speed | No web results in Start search | Faster, local-only search |
 | Boot & speed | *(optional)* Transparency off, hibernation off | Less GPU use / several GB of disk back |
 | Cleanup | Delete temp files, *(optional)* old Windows Update files | Free disk space |
-| Remove preinstalled apps | Clipchamp, News, Weather, Get Help, Tips, Solitaire, Feedback Hub, Maps, Mail & Calendar, Office hub, To Do, Power Automate, Copilot, Family, Movies & TV, Mixed Reality, 3D Viewer, People, Skype, Dev Home, Candy Crush; *(optional)* Outlook, Teams, Phone Link, Quick Assist | Less clutter, less background RAM. Undo reinstalls from the Microsoft Store where Microsoft still offers the app |
+| Remove apps | Clipchamp, News, Weather, Get Help, Tips, Solitaire, Feedback Hub, Maps, Mail & Calendar, Office hub, To Do, Power Automate, Copilot, Family, Movies & TV, Mixed Reality, 3D Viewer, People, Skype, Dev Home, Candy Crush; *(optional)* Outlook, Teams, Phone Link, Quick Assist | Less clutter, less background RAM. Undo reinstalls from the Microsoft Store where Microsoft still offers the app |
 
 The Microsoft Store, Edge, Xbox apps (needed for Game Pass / Game Bar), Photos, Calculator, Paint, Notepad, Camera, Snipping Tool and Media Player are never removed.
 

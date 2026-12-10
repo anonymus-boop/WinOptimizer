@@ -38,7 +38,7 @@ public static class Tweaks
     // Undo reinstalls it from the Microsoft Store via winget when the Store still has it.
     static Tweak App(string name, bool recommended, string desc, string package, string storeId)
     {
-        return new Tweak("Remove preinstalled apps", "Remove " + name, recommended, desc,
+        return new Tweak("Remove apps", "Remove " + name, recommended, desc,
             L(Ps("Get-AppxPackage -AllUsers -Name '" + package + "' | Remove-AppxPackage -AllUsers; " +
                  "Get-AppxProvisionedPackage -Online | Where-Object DisplayName -like '" + package + "' | Remove-AppxProvisionedPackage -Online | Out-Null")),
             L(storeId == null ? Nothing("Microsoft no longer offers " + name + " in the Store - nothing to reinstall.")
