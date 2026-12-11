@@ -18,13 +18,15 @@ public class MainForm : Form
         Fg = Color.FromArgb(240, 240, 240), Muted = Color.FromArgb(160, 160, 160),
         Accent = Color.FromArgb(225, 225, 225), AccentHot = Color.White, Off = Color.FromArgb(64, 64, 64);
     const string AllGroups = "All tweaks";
-    public const string CheckGroup = "PC check";
+    public const string CheckGroup = "PC check", PingGroup = "Ping test";
     const TextFormatFlags TextFlags = TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
 
     readonly HashSet<Tweak> chosen = new HashSet<Tweak>();
+    readonly HashSet<Tweak> active = new HashSet<Tweak>();   // already on, on this PC
     readonly RowList list = new RowList();
     readonly TextBox log = new TextBox();
     readonly Label title = new Label(), count = new Label(), status = new Label();
+    readonly LinkLabel tagline = new LinkLabel();
     readonly List<Nav> navs = new List<Nav>();
     readonly List<Control> inputs = new List<Control>();
     readonly Font nameFont = new Font("Segoe UI Semibold", 10.5f), badgeFont = new Font("Segoe UI", 7f, FontStyle.Bold);
@@ -43,8 +45,7 @@ public class MainForm : Form
         ClientSize = new Size(P(1120), P(740));
         MinimumSize = new Size(P(900), P(600));
         StartPosition = FormStartPosition.CenterScreen;
-        Icon = MakeIcon();
-        foreach (var t in Tweaks.All) if (t.Recommended) chosen.Add(t);
+        Icon = new Icon(typeof(MainForm).Assembly.GetManifestResourceStream("app.ico"));
 
         // ----- main area: header, tweak list, log, buttons -----
         var main = new Panel { Dock = DockStyle.Fill, BackColor = Bg, Padding = new Padding(P(24), P(18), P(24), P(14)) };
@@ -90,7 +91,7 @@ public class MainForm : Form
         var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(58), Padding = new Padding(0, P(14), 0, 0), BackColor = Bg, WrapContents = false };
         footer.Controls.Add(Btn("Apply selected", true, delegate { Run(true); }));
         footer.Controls.Add(Btn("Undo selected", false, delegate { Run(false); }));
-        footer.Controls.Add(Btn("Select recommended", false, delegate { chosen.Clear(); foreach (var t in Tweaks.All) if (t.Recommended) chosen.Add(t); Changed(); }));
+        footer.Controls.Add(Btn("Select recommended", false, delegate { SelectRecommended(); }));
         footer.Controls.Add(Btn("Select none", false, delegate { chosen.Clear(); Changed(); }));
         status.AutoSize = true;
         status.ForeColor = Muted;
@@ -120,7 +121,7 @@ public class MainForm : Form
         // ----- sidebar: brand, categories, extra actions -----
         var side = new Panel { Dock = DockStyle.Left, Width = P(240), BackColor = Side, Padding = new Padding(P(14), P(18), P(14), P(14)) };
         var navPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side, AutoScroll = true };
-        var groups = new List<string> { CheckGroup, AllGroups };
+        var groups = new List<string> { CheckGroup, PingGroup, AllGroups };
         foreach (var t in Tweaks.All) if (!groups.Contains(t.Group)) groups.Add(t.Group);
         foreach (var g in groups) { var n = new Nav(g, this); navs.Add(n); inputs.Add(n); navPanel.Controls.Add(n); }
 
@@ -142,7 +143,14 @@ public class MainForm : Form
             extras.Controls.Add(b);
         }
 
-        var tagline = new Label { Text = "Gaming & speed tweaks", ForeColor = Muted, Dock = DockStyle.Top, Height = P(34), UseMnemonic = false };
+        tagline.Text = "Gaming & speed tweaks";
+        tagline.UseMnemonic = false;
+        tagline.LinkArea = new LinkArea(0, 0);   // becomes a link when there is an update
+        tagline.ForeColor = Muted;
+        tagline.LinkColor = tagline.ActiveLinkColor = Color.FromArgb(255, 176, 64);
+        tagline.Dock = DockStyle.Top;
+        tagline.Height = P(34);
+        tagline.LinkClicked += delegate { Process.Start("explorer.exe", Updates.Page); };   // through Explorer, so the browser does not get this app's admin rights
         var brand = new Label { Text = "WinOptimizer", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Fg, Dock = DockStyle.Top, Height = P(36) };
         side.Controls.Add(navPanel);
         side.Controls.Add(extras);
@@ -152,6 +160,39 @@ public class MainForm : Form
         Controls.Add(main);
         Controls.Add(side);
         ShowGroup(AllGroups);
+        SelectRecommended();
+    }
+
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        FindActive();
+        var update = await Task.Run(new Func<Version>(Updates.Find));
+        if (update == null) return;
+        tagline.Text = "Update available: v" + update;
+        tagline.LinkArea = new LinkArea(0, tagline.Text.Length);
+    }
+
+    async void FindActive()
+    {
+        await Task.Run(delegate
+        {
+            Backup.ForgetApps();
+            foreach (var t in Tweaks.All.OrderBy(t => t.Package != null || t.Name.StartsWith("Cloudflare")))   // the slow ones last
+            {
+                var tweak = t;
+                bool on = Backup.IsOn(t);
+                Ui(delegate { if (on ? active.Add(tweak) : active.Remove(tweak)) list.Invalidate(); });
+            }
+        });
+    }
+
+    // Removing apps is never preselected: only on the Remove apps page does this tick the rarely used ones.
+    void SelectRecommended()
+    {
+        chosen.Clear();
+        foreach (var t in Tweaks.All) if (t.Recommended && (t.Package == null || title.Text == t.Group)) chosen.Add(t);
+        Changed();
     }
 
     // ---------- list ----------
@@ -165,16 +206,19 @@ public class MainForm : Form
         hover = -1;
         foreach (var n in navs) { n.Selected = n.Group == group; n.Invalidate(); }
         Changed();
-        if (group == CheckGroup) ShowCheck();
+        if (group == CheckGroup) ShowFindings(PcCheck.Run, "Checking your PC...");
+        if (group == PingGroup) ShowFindings(PingTest.Run, "Testing your connection, takes a few seconds...");
     }
 
-    async void ShowCheck()
+    async void ShowFindings(Func<List<Finding>> look, string busy)
     {
-        count.Text = "Checking your PC...";
-        var found = await Task.Run(new Func<List<Finding>>(PcCheck.Run));
-        if (title.Text != CheckGroup) return;   // user moved on meanwhile
+        var page = title.Text;
+        count.Text = busy;
+        var found = await Task.Run(look);
+        if (title.Text != page) return;   // user moved on meanwhile
         list.Items.Clear();
         foreach (var f in found) list.Items.Add(f);
+        if (page == PingGroup) { count.Text = "Lower is better. Jitter is how much your ping jumps around. Click Ping test to run it again."; return; }
         int fix = found.Count(f => f.Level == Level.Fix);
         count.Text = fix == 0 ? "No problems found." : fix + (fix == 1 ? " thing" : " things") + " to fix. This can help more than all the tweaks.";
     }
@@ -206,7 +250,7 @@ public class MainForm : Form
 
     string CountText(string group)
     {
-        if (group == CheckGroup) return "";
+        if (group == CheckGroup || group == PingGroup) return "";
         int on = 0, all = 0;
         foreach (var t in Tweaks.All) if (group == AllGroups || t.Group == group) { all++; if (chosen.Contains(t)) on++; }
         return on + "/" + all;
@@ -221,7 +265,7 @@ public class MainForm : Form
     void Toggle(int i)
     {
         var t = list.Items[i] as Tweak;
-        if (t == null) return;   // PC check rows have no switch
+        if (t == null) return;   // PC check and ping test rows have no switch
         if (!chosen.Remove(t)) chosen.Add(t);
         Changed();
     }
@@ -270,7 +314,8 @@ public class MainForm : Form
 
         int bx = x + nameW + P(8);
         if (f != null) { Badge(g, f.Level == Level.Fix ? "FIX THIS" : f.Level == Level.Ok ? "OK" : "INFO", bx, card.Y + P(12), Color.FromArgb(46, 46, 46), mark); return; }
-        if (t.Recommended) bx = Badge(g, "RECOMMENDED", bx, card.Y + P(12), Color.FromArgb(70, 70, 70), Fg);
+        if (active.Contains(t)) bx = Badge(g, t.Package == null ? "ON" : "NOT INSTALLED", bx, card.Y + P(12), Color.FromArgb(46, 46, 46), Color.FromArgb(72, 199, 142));
+        if (t.Recommended) bx = Badge(g, t.Package == null ? "RECOMMENDED" : "RARELY USED", bx, card.Y + P(12), Color.FromArgb(70, 70, 70), Fg);
         if (title.Text == AllGroups) Badge(g, t.Group.ToUpperInvariant(), bx, card.Y + P(12), Color.FromArgb(46, 46, 46), Muted);
     }
 
@@ -319,19 +364,6 @@ public class MainForm : Form
         return b;
     }
 
-    // Accent tile with a lightning bolt, drawn in code so the exe needs no icon file.
-    static Icon MakeIcon()
-    {
-        using (var bmp = new Bitmap(64, 64))
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var path = Round(new Rectangle(2, 2, 60, 60), 14)) using (var b = new SolidBrush(Accent)) g.FillPath(b, path);
-            using (var b = new SolidBrush(Bg)) g.FillPolygon(b, new[] { new Point(36, 8), new Point(16, 36), new Point(30, 36), new Point(26, 56), new Point(48, 26), new Point(34, 26) });
-            return Icon.FromHandle(bmp.GetHicon());
-        }
-    }
-
     // ---------- applying ----------
     async void Run(bool apply)
     {
@@ -360,7 +392,7 @@ public class MainForm : Form
                 Status("Creating a System Restore point...");
                 Log("Creating a System Restore point (can take a minute; Windows allows one per 24 h)...");
                 Exec(Tweaks.RestorePoint);
-                try { if (Backup.Before == null) Backup.Before = PcCheck.Usage(); }
+                try { if (Backup.Before == null) Backup.Before = PcCheck.Usage() + "\n" + PingTest.Internet().Desc; }
                 catch (Exception ex) { Log("    ! Could not save the before figures: " + ex.Message); }
             }
             for (int i = 0; i < todo.Count; i++)
@@ -385,6 +417,7 @@ public class MainForm : Form
         Log("Done. Restart your PC so everything takes effect.");
         Status("Done - restart your PC so everything takes effect.");
         foreach (var c in inputs) c.Enabled = true;
+        FindActive();
     }
 
     // Runs one cmd.exe line; logs only failures so the log stays readable.
@@ -444,7 +477,7 @@ public class MainForm : Form
             DoubleBuffered = true;
             Cursor = Cursors.Hand;
             Font = f.Font;
-            Size = new Size(f.P(212), f.P(36));
+            Size = new Size(f.P(212), f.P(34));
             Margin = new Padding(0, 0, 0, f.P(2));
             TabStop = true;
         }

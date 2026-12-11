@@ -67,7 +67,7 @@ public static class Backup
         using (var k = Root.CreateSubKey(UndoKey)) k.DeleteValue(tweak, false);
     }
 
-    // RAM and boot figures from before the first Apply, shown in the PC check.
+    // Figures from before the first Apply: RAM and boot for the PC check, and (since v1.5.0) a second line for the ping test.
     public static string Before
     {
         get { using (var k = Root.OpenSubKey(Key)) return k == null ? null : k.GetValue("Before") as string; }
@@ -107,6 +107,51 @@ public static class Backup
         return undo.Count > 0 ? undo.ToArray() : t.Undo;
     }
 
+    // Does this PC already have the tweak, whoever set it?
+    public static bool IsOn(Tweak t)
+    {
+        try
+        {
+            if (t.Package != null) return !Installed(t.Package);
+            var states = t.Apply.Select(cmd => IsOn(cmd)).ToList();
+            return states.Contains(true) && !states.Contains(false);
+        }
+        catch (Exception) { return false; }   // only decides a label
+    }
+
+    public static void ForgetApps() { apps = null; }   // the list of installed apps may have changed
+
+    // Is this PC set the way the command would set it? null = the command does not tell.
+    public static bool? IsOn(string cmd)
+    {
+        Match m;
+        if ((m = Regex.Match(cmd, "^reg add \"([^\"]+)\" /v \"([^\"]+)\" /t (REG_\\w+) /d (.*) /f$")).Success)
+        {
+            var value = Registry.GetValue(m.Groups[1].Value.Replace("HKLM\\", "HKEY_LOCAL_MACHINE\\").Replace("HKCU\\", "HKEY_CURRENT_USER\\"), m.Groups[2].Value, null);
+            var data = m.Groups[4].Value;
+            return m.Groups[3].Value == "REG_DWORD"
+                ? value is int && unchecked((uint)(int)value) == Convert.ToUInt32(data, data.StartsWith("0x") ? 16 : 10)
+                : Equals(value, data.Substring(1, data.Length - 2).Replace("\\\"", "\""));
+        }
+        if ((m = Regex.Match(cmd, "^sc config (\\w+) start= disabled$")).Success)
+        {
+            var start = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\" + m.Groups[1].Value, "Start", null);
+            return start == null || Equals(start, 4);   // null = this Windows does not have the service
+        }
+        if ((m = Regex.Match(cmd, "^powercfg -setactive ([0-9a-f-]{36})$")).Success)
+            return ActivePlan() == m.Groups[1].Value;
+        if ((m = Regex.Match(cmd, "^powercfg -set(ac|dc)valueindex scheme_current (\\S+) (\\S+) (\\d+)$")).Success)
+            return PowerValue(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value).ToString() == m.Groups[4].Value;
+        if (cmd == "powercfg -h off")
+            return !IsPwrHibernateAllowed();
+        if (cmd.Contains("Set-DnsClientServerAddress"))
+        {
+            var dns = DnsUndo().ToList();
+            return dns.Count > 0 && dns.All(c => c.Contains("'1.1.1.1'"));
+        }
+        return null;
+    }
+
     static string RegistryUndo(string key, string name)
     {
         var hive = key.StartsWith("HKLM") ? Registry.LocalMachine : Registry.CurrentUser;
@@ -143,15 +188,19 @@ public static class Backup
     [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, ref Guid plan, ref Guid group, ref Guid setting, out uint value);
     [DllImport("powrprof.dll")] static extern uint PowerReadDCValueIndex(IntPtr root, ref Guid plan, ref Guid group, ref Guid setting, out uint value);
 
-    static string PowerValueUndo(string acdc, string group, string setting)
+    static uint PowerValue(string acdc, string group, string setting)
     {
-        var plan = ActivePlan();
-        Guid p = new Guid(plan), g = new Guid(group), s = new Guid(setting);
+        Guid p = new Guid(ActivePlan()), g = new Guid(group), s = new Guid(setting);
         uint value;
         uint error = acdc == "ac" ? PowerReadACValueIndex(IntPtr.Zero, ref p, ref g, ref s, out value) : PowerReadDCValueIndex(IntPtr.Zero, ref p, ref g, ref s, out value);
         if (error != 0) throw new InvalidOperationException("this PC does not have that power setting");
+        return value;
+    }
+
+    static string PowerValueUndo(string acdc, string group, string setting)
+    {
         // The plan may be gone by then (Ultimate Performance undone first); then there is nothing left to restore.
-        return Tweaks.Ps("powercfg -set" + acdc + "valueindex " + plan + " " + group + " " + setting + " " + value + " 2>$null; exit 0");
+        return Tweaks.Ps("powercfg -set" + acdc + "valueindex " + ActivePlan() + " " + group + " " + setting + " " + PowerValue(acdc, group, setting) + " 2>$null; exit 0");
     }
 
     public static IEnumerable<string> DnsUndo()
@@ -175,13 +224,15 @@ public static class Backup
 
     static bool Installed(string package)
     {
-        if (apps == null)
+        var found = apps;   // a copy, because ForgetApps can run on another thread
+        if (found == null)
         {
             string text;
-            if (!Shell.Run(Tweaks.Ps("Get-AppxPackage -AllUsers | ForEach-Object Name"), out text)) return true;
-            apps = text.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+            bool listed = Shell.Run(Tweaks.Ps("Get-AppxPackage -AllUsers | ForEach-Object Name"), out text);
+            apps = found = listed ? text.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries) : new string[0];
         }
+        if (found.Length == 0) return true;   // could not list them
         var pattern = "^" + Regex.Escape(package).Replace("\\*", ".*") + "$";
-        return apps.Any(a => Regex.IsMatch(a.Trim(), pattern, RegexOptions.IgnoreCase));
+        return found.Any(a => Regex.IsMatch(a.Trim(), pattern, RegexOptions.IgnoreCase));
     }
 }

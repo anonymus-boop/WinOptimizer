@@ -1,5 +1,5 @@
 // Usage: SelfTest.exe                                  -> exit 0 if everything passes
-//        SelfTest.exe tweaks.png check.png boost.png   -> also renders the screens to PNGs
+//        SelfTest.exe tweaks.png ping.png check.png boost.png -> also renders the screens to PNGs
 //        SelfTest.exe --apply-and-undo                 -> the real test, see ApplyAndUndo. Refuses to run outside GitHub
 // Without that switch it changes no real settings: the Undo test uses its own throw-away key under HKEY_CURRENT_USER,
 // and the Game Boost test only closes windows it opened itself.
@@ -36,10 +36,12 @@ static class SelfTest
         DirectXSetting();
         GameBoostAsksNicely();
         MemorySpeed();
+        PingResults();
+        NewerVersion();
         AutomaticPower();
         CaptureEveryTweak();
         UndoRestoresOldSettings();
-        foreach (var f in PcCheck.Run()) Console.WriteLine("     [" + f.Level + "] " + f.Name + ": " + f.Desc);
+        foreach (var f in PcCheck.Run().Concat(PingTest.Run())) Console.WriteLine("     [" + f.Level + "] " + f.Name + ": " + f.Desc);
         if (args.Length > 0) Screenshots(args);
 
         Console.WriteLine(failures == 0 ? "OK " + Tweaks.All.Length + " tweaks" : failures + " FAILED");
@@ -91,6 +93,26 @@ static class SelfTest
         Check("fine memory", !PcCheck.TooSlow(3200, 3200) && !PcCheck.TooSlow(1600, 3200) && !PcCheck.TooSlow(3200, 0));
     }
 
+    static void PingResults()
+    {
+        Func<long[], Level> judge = t => PingTest.Judge("", t.ToList(), "").Level;
+        Check("steady ping", judge(new long[] { 20, 21, 20, 22 }) == Level.Ok);
+        Check("one lost ping is chance", judge(new long[] { 20, -1, 20, 20 }) == Level.Ok);
+        Check("lost pings", judge(new long[] { 20, -1, -1, 20 }) == Level.Fix);
+        Check("jumpy ping", judge(new long[] { 20, 60, 20, 60 }) == Level.Fix);
+        Check("no answer", judge(new long[] { -1, -1 }) == Level.Info);
+        Check("Resizable BAR off", PcCheck.Bar1("    FB Memory Usage\r\n        Total                 : 8192 MiB\r\n    BAR1 Memory Usage\r\n        Total                 : 256 MiB") == 256);
+        Check("Resizable BAR unknown", PcCheck.Bar1("N/A") == 0);
+    }
+
+    static void NewerVersion()
+    {
+        var mine = new Version("1.5.0.0");
+        Func<string, bool> newer = v => Updates.Newer("https://github.com/x/y/releases/tag/" + v, mine) != null;
+        Check("update found", newer("v1.5.1") && newer("v1.10.0") && newer("v2.0.0"));
+        Check("no update", !newer("v1.5.0") && !newer("v1.4.1") && !newer("beta") && Updates.Newer(null, mine) == null);
+    }
+
     static void AutomaticPower()
     {
         Check("fast only when charging and playing", AutoPower.Mode(true, true) == AutoPower.Fast && AutoPower.Mode(true, false) == AutoPower.Normal);
@@ -121,7 +143,9 @@ static class SelfTest
         {
             using (var k = Registry.CurrentUser.CreateSubKey(TestKey.Substring(5))) { k.SetValue("number", -1); k.SetValue("text", "old"); }
             Backup.Save(t);
+            Check("off before", t.Apply.All(c => Backup.IsOn(c) == false));
             Check("apply", t.Apply.All(Works));
+            Check("on after", t.Apply.All(c => Backup.IsOn(c) == true));
             Backup.Save(t);   // applying twice must keep the first backup
             var undo = Backup.Load(t.Name);
             Check("undo runs", undo != null && undo.All(Works));
@@ -153,10 +177,11 @@ static class SelfTest
             catch (Exception ex) { Console.WriteLine("     skipped, as the app would: " + ex.Message); continue; }
             applied.Add(t);
             Check("apply " + t.Name, t.Apply.Count(c => !Works(c)) == 0);
-            foreach (var c in t.Apply) TookEffect(c);
+            foreach (var c in t.Apply) Check("no effect: " + c, Backup.IsOn(c) != false);
             if (t.Apply.Contains(Tweaks.AutoInstall)) helper = Process.Start(Tweaks.AutoExe, "--auto");
         }
         if (helper != null) Check("Automatic power's helper keeps running", !helper.WaitForExit(3000));
+        Check("Game Boost shortcut", Works(GameBoost.MakeShortcut) && File.Exists(GameBoost.Shortcut));
 
         foreach (var t in Enumerable.Reverse(applied).Where(t => t.Package == null))   // undoing app removal would download apps
         {
@@ -167,32 +192,6 @@ static class SelfTest
             Check(t.Name + " is not back as it was.\n     before: " + string.Join("\n             ", before[t]) + "\n     after:  " + string.Join("\n             ", after), after.SequenceEqual(before[t]));
         }
         if (helper != null) Check("Automatic power's helper quits by itself and is removed", helper.HasExited && helper.ExitCode == 0 && !File.Exists(Tweaks.AutoExe));
-    }
-
-    static void TookEffect(string cmd)
-    {
-        var m = Regex.Match(cmd, "^reg add \"([^\"]+)\" /v \"([^\"]+)\" /t (REG_\\w+) /d (.*) /f$");
-        if (m.Success)
-        {
-            var value = Registry.GetValue(m.Groups[1].Value.Replace("HKLM\\", "HKEY_LOCAL_MACHINE\\").Replace("HKCU\\", "HKEY_CURRENT_USER\\"), m.Groups[2].Value, null);
-            var data = m.Groups[4].Value;
-            Check("no effect: " + cmd, m.Groups[3].Value == "REG_DWORD"
-                ? value is int && unchecked((uint)(int)value) == Convert.ToUInt32(data, data.StartsWith("0x") ? 16 : 10)
-                : Equals(value, data.Substring(1, data.Length - 2).Replace("\\\"", "\"")));
-        }
-        if ((m = Regex.Match(cmd, "^sc config (\\w+) start= disabled$")).Success)
-        {
-            var start = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\" + m.Groups[1].Value, "Start", null);
-            Check("no effect: " + cmd, start == null || Equals(start, 4));   // null = this Windows does not have the service
-        }
-        if (cmd.Contains("Set-DnsClientServerAddress"))
-        {
-            var dns = Backup.DnsUndo().ToList();
-            Console.WriteLine("     " + dns.Count + " adapter(s) with DNS settings");
-            Check("no effect: " + cmd, dns.All(c => c.Contains("'1.1.1.1'")));
-        }
-        if ((m = Regex.Match(cmd, "^powercfg -setactive ([0-9a-f-]{36})$")).Success)
-            Check("no effect: " + cmd, Equals(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", "ActivePowerScheme", null), m.Groups[1].Value));
     }
 
     static bool Works(string cmd)
@@ -209,20 +208,28 @@ static class SelfTest
         using (var f = new MainForm { StartPosition = FormStartPosition.Manual, Location = new Point(-3000, -3000) })
         {
             f.Show();
-            Application.DoEvents();
+            Wait();   // the ON tags, ping test and PC check come from the background
             Save(f, files[0]);
-            if (files.Length < 2) return;
-            f.ShowGroup(MainForm.CheckGroup);
-            for (int i = 0; i < 80; i++) { Application.DoEvents(); Thread.Sleep(100); }   // the check runs in the background
+            f.ShowGroup("Network");
+            Save(f, files[0].Replace(".png", "-network.png"));
+            f.ShowGroup(MainForm.PingGroup);
+            Wait();
             Save(f, files[1]);
-            if (files.Length < 3) return;
+            f.ShowGroup(MainForm.CheckGroup);
+            Wait();
+            Save(f, files[2]);
             using (var boost = new GameBoost(f) { StartPosition = FormStartPosition.Manual, Location = new Point(-3000, -3000) })
             {
                 boost.Show();
                 Application.DoEvents();
-                Save(boost, files[2]);
+                Save(boost, files[3]);
             }
         }
+    }
+
+    static void Wait()
+    {
+        for (int i = 0; i < 100; i++) { Application.DoEvents(); Thread.Sleep(100); }
     }
 
     static void Save(Form f, string file)

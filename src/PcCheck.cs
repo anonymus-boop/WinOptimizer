@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Management;
@@ -28,6 +29,7 @@ public static class PcCheck
     {
         var found = new List<Finding>();
         Try(found, "Monitor", Monitors);
+        Try(found, "Graphics", Graphics);
         Try(found, "Memory speed", Memory);
         Try(found, "Windows drive", Drive);
         Try(found, "Free disk space", Space);
@@ -36,7 +38,7 @@ public static class PcCheck
         Try(found, "Before your first Apply", delegate
         {
             var before = Backup.Before;
-            return before == null ? new Finding[0] : new[] { new Finding(Level.Info, "Before your first Apply", before) };
+            return before == null ? new Finding[0] : new[] { new Finding(Level.Info, "Before your first Apply", before.Split('\n')[0]) };
         });
         return found.OrderBy(f => f.Level).ToList();
     }
@@ -77,6 +79,40 @@ public static class PcCheck
         yield return TooSlow(now, rated)
             ? new Finding(Level.Fix, "Memory speed", "Looks like " + now + " MT/s on memory rated for " + rated + ". Look for XMP or EXPO in your BIOS.")
             : new Finding(Level.Ok, "Memory speed", "Runs at " + now + " MT/s.");
+
+        // Form factors 8 and 12 = removable sticks. A PC with one slot can't take a second one.
+        if (sticks.Count == 1 && (Equals(sticks[0]["FormFactor"], (ushort)8) || Equals(sticks[0]["FormFactor"], (ushort)12)) &&
+            Query(@"root\cimv2", "SELECT MemoryDevices FROM Win32_PhysicalMemoryArray").Sum(a => Convert.ToInt32(a["MemoryDevices"])) > 1)
+            yield return new Finding(Level.Fix, "Memory sticks", "Only one stick. Adding a second, matching one can clearly raise FPS.");
+    }
+
+    static IEnumerable<Finding> Graphics()
+    {
+        foreach (var gpu in Query(@"root\cimv2", "SELECT Name, DriverDate, PNPDeviceID FROM Win32_VideoController"))
+        {
+            string name = Convert.ToString(gpu["Name"]), id = Convert.ToString(gpu["PNPDeviceID"]);
+            if (!id.StartsWith("PCI\\") || gpu["DriverDate"] == null) continue;   // virtual screens
+            var date = ManagementDateTimeConverter.ToDateTime((string)gpu["DriverDate"]);
+            var text = "Driver is from " + date.ToString("MMMM yyyy", CultureInfo.InvariantCulture) + ".";
+            var site = id.Contains("VEN_10DE") ? "nvidia.com/drivers" : id.Contains("VEN_1002") ? "amd.com/support" : id.Contains("VEN_8086") ? "intel.com/support" : "your PC maker's website";
+            yield return date < DateTime.Now.AddYears(-1)
+                ? new Finding(Level.Fix, name, text + " Look for a newer one at " + site + ".")
+                : new Finding(Level.Ok, name, text);
+
+            // shortcut: NVIDIA RTX 30 and newer in desktops only, add AMD and Intel once there is a reliable way to ask them.
+            string info;
+            int mb = 0;
+            if (!AutoPower.Laptop && Regex.IsMatch(name, @"RTX [3-9]0\d\d") && Shell.Run(Environment.SystemDirectory + @"\nvidia-smi.exe -q -d MEMORY", out info)) mb = Bar1(info);
+            if (mb > 256) yield return new Finding(Level.Ok, "Resizable BAR", "On.");
+            else if (mb > 0) yield return new Finding(Level.Fix, "Resizable BAR", "Off. If your BIOS has it, turning it on can give a few percent more FPS in some games.");
+        }
+    }
+
+    // How much graphics memory the CPU can reach at once, in MB: 256 without Resizable BAR, (nearly) all of it with. 0 = unknown.
+    public static int Bar1(string nvidiaSmi)
+    {
+        var m = Regex.Match(nvidiaSmi, @"BAR1 Memory Usage\s+Total\s*:\s*(\d+) MiB");
+        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
     }
 
     // Memory makers usually put the rated speed in the part number, e.g. CMK16GX4M2B3200C16.

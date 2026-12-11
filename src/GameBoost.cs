@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -25,8 +26,13 @@ public class GameBoost : Form
         "signal", "skype", "slack", "spotify", "steam", "telegram", "ubisoftconnect", "upc", "viber", "whatsapp" };
     const string SettingsKey = @"Software\WinOptimizer";
     readonly CheckedListBox list = new CheckedListBox();
-    readonly string[] saved;
+    readonly string[] saved = Saved();
     public string Result;
+
+    // The desktop shortcut runs a copy in Program Files, so it still works after the download is moved or deleted.
+    static readonly string Exe = Path.GetDirectoryName(Tweaks.AutoExe) + @"\GameBoost.exe";
+    public static readonly string Shortcut = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory) + @"\Game Boost.lnk",
+        MakeShortcut = Tweaks.Ps(Tweaks.CopyExe(Exe) + "; $s = (New-Object -ComObject WScript.Shell).CreateShortcut('" + Shortcut + "'); $s.TargetPath = '" + Exe + "'; $s.Arguments = '--boost'; $s.Save()");
 
     public GameBoost(MainForm main)
     {
@@ -41,7 +47,6 @@ public class GameBoost : Form
         StartPosition = FormStartPosition.CenterParent;
         HandleCreated += delegate { MainForm.DarkTitleBar(Handle); };
 
-        using (var k = Registry.CurrentUser.OpenSubKey(SettingsKey)) saved = (k == null ? null : k.GetValue("Boost") as string[]) ?? new string[0];
         list.CheckOnClick = true;
         list.BorderStyle = BorderStyle.None;
         list.BackColor = MainForm.Card;
@@ -53,23 +58,60 @@ public class GameBoost : Form
         var intro = new Label { Text = "Tick the apps you don't need while playing. Your choice is remembered.\nKeep your game's launcher (Steam, Epic...) open.", Dock = DockStyle.Top, Height = main.P(52), ForeColor = MainForm.Muted };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = main.P(52), Padding = new Padding(0, main.P(14), 0, 0) };
         buttons.Controls.Add(main.MakeButton("Close ticked apps", true, CloseTicked));
+        buttons.Controls.Add(main.MakeButton("Add desktop shortcut", false, AddShortcut));
         buttons.Controls.Add(main.MakeButton("Cancel", false, delegate { Close(); }));
         Controls.Add(list);   // WinForms docks the first-added control last, so Fill goes first
         Controls.Add(buttons);
         Controls.Add(intro);
     }
 
-    async void CloseTicked(object sender, EventArgs e)
+    static string[] Saved()
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(SettingsKey)) return (k == null ? null : k.GetValue("Boost") as string[]) ?? new string[0];
+    }
+
+    List<App> SaveTicked()
     {
         var apps = list.CheckedItems.Cast<App>().ToList();
         var notRunning = saved.Except(list.Items.Cast<App>().Select(a => a.Process));
         using (var k = Registry.CurrentUser.CreateSubKey(SettingsKey)) k.SetValue("Boost", apps.Select(a => a.Process).Concat(notRunning).ToArray(), RegistryValueKind.MultiString);
+        return apps;
+    }
+
+    async void AddShortcut(object sender, EventArgs e)
+    {
+        SaveTicked();
+        Enabled = false;
+        string text = null;
+        bool ok = await Task.Run(() => Shell.Run(MakeShortcut, out text));
+        Enabled = true;
+        MessageBox.Show(this, ok ? "\"Game Boost\" is now on your desktop. It closes the apps you ticked, without opening WinOptimizer." : "Could not add it: " + text, "Game Boost");
+    }
+
+    // What the desktop shortcut does. Says nothing unless there is a problem.
+    public static void CloseSaved()
+    {
+        var saved = Saved();
+        if (saved.Length == 0) { MessageBox.Show("First open WinOptimizer, click Game Boost and tick the apps to close.", "Game Boost"); return; }
+        var apps = Find().Where(a => saved.Contains(a.Process)).ToList();
+        Finish(null, apps, AskToClose(apps.Select(a => a.Process), 6000));
+    }
+
+    async void CloseTicked(object sender, EventArgs e)
+    {
+        var apps = SaveTicked();
         if (apps.Count == 0) { Close(); return; }
 
         Enabled = false;
         Text = "Game Boost - closing apps...";
-        var left = await Task.Run(() => AskToClose(apps.Select(a => a.Process), 6000));
-        if (left.Count > 0 && MessageBox.Show(this, string.Join(", ", apps.Where(a => Has(left, a)).Select(a => a.Title)) + " did not close. It may be hidden next to the clock, or waiting for you to save something.\n\n" +
+        Result = Finish(this, apps, await Task.Run(() => AskToClose(apps.Select(a => a.Process), 6000)));
+        DialogResult = DialogResult.OK;
+    }
+
+    // Offers to force the ones that did not close, and returns what was closed.
+    static string Finish(IWin32Window owner, List<App> apps, List<Process> left)
+    {
+        if (left.Count > 0 && MessageBox.Show(owner, string.Join(", ", apps.Where(a => Has(left, a)).Select(a => a.Title)) + " did not close. It may be hidden next to the clock, or waiting for you to save something.\n\n" +
                 "Force it to close? Unsaved work in it will be lost.", "Game Boost", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
         {
             foreach (var p in left)
@@ -79,8 +121,7 @@ public class GameBoost : Form
         left = left.Where(IsRunning).ToList();
 
         var closed = apps.Where(a => !Has(left, a)).ToList();
-        Result = "Game Boost: " + (closed.Count == 0 ? "nothing was closed." : "closed " + string.Join(", ", closed.Select(a => a.Title)) + " (they used about " + closed.Sum(a => a.Bytes) / 1048576 + " MB).");
-        DialogResult = DialogResult.OK;
+        return "Game Boost: " + (closed.Count == 0 ? "nothing was closed." : "closed " + string.Join(", ", closed.Select(a => a.Title)) + " (they used about " + closed.Sum(a => a.Bytes) / 1048576 + " MB).");
     }
 
     static bool Has(List<Process> running, App app) { return running.Any(p => p.ProcessName.Equals(app.Process, StringComparison.OrdinalIgnoreCase)); }

@@ -58,6 +58,7 @@ public static class Tweaks
     public static string DirectXSetting(string old, string name, string value)
     {
         var parts = (old ?? "").Split(';').Where(p => p != "" && !p.StartsWith(name + "=")).ToList();
+        if (value != null && (old ?? "").Split(';').Contains(name + "=" + value)) return old;   // already set
         if (value != null) parts.Add(name + "=" + value);
         return string.Concat(parts.Select(p => p + ";"));
     }
@@ -85,10 +86,16 @@ public static class Tweaks
     // Automatic power: a copy of this exe, started at sign-in. Program Files keeps it safe from being replaced or deleted by accident.
     public static readonly string AutoExe = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + @"\WinOptimizer\" + AutoPower.Name + ".exe";
     public static readonly string
-        AutoInstall = Ps("Stop-Process -Name " + AutoPower.Name + " -Force -ErrorAction SilentlyContinue; Start-Sleep 1; New-Item -ItemType Directory -Force '" + Path.GetDirectoryName(AutoExe) + "' | Out-Null; " +
-            "Copy-Item -LiteralPath '" + Application.ExecutablePath.Replace("'", "''") + "' '" + AutoExe + "' -Force; Unblock-File '" + AutoExe + "'"),
+        AutoInstall = Ps("Stop-Process -Name " + AutoPower.Name + " -Force -ErrorAction SilentlyContinue; Start-Sleep 1; " + CopyExe(AutoExe)),
         // The wait lets the helper notice its startup entry is gone, reset the power mode and quit by itself.
         AutoRemove = Ps("Start-Sleep 8; Stop-Process -Name " + AutoPower.Name + " -Force -ErrorAction SilentlyContinue; Start-Sleep 1; Remove-Item -LiteralPath '" + AutoExe + "' -Force -ErrorAction SilentlyContinue; exit 0");
+
+    // PowerShell that puts a copy of this exe at a path in Program Files.
+    public static string CopyExe(string to)
+    {
+        return "New-Item -ItemType Directory -Force '" + Path.GetDirectoryName(to) + "' | Out-Null; " +
+            "Copy-Item -LiteralPath '" + Application.ExecutablePath.Replace("'", "''") + "' '" + to + "' -Force; Unblock-File '" + to + "'";
+    }
 
     // Power plan settings that only count on battery, in seconds or percent.
     static string[] OnBattery(int screenOff, int sleep, int saverBelow)

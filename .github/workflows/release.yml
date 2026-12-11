@@ -14,6 +14,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: .\build.cmd
         shell: cmd
+      - name: The tag matches the app's version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: powershell
+        run: |
+          $version = (Get-Item .\WinOptimizer.exe).VersionInfo.FileVersion
+          if ("v$version" -ne "$env:GITHUB_REF_NAME.0") { throw "The tag is $env:GITHUB_REF_NAME but Program.cs says $version" }
       - name: The app opens
         shell: powershell
         run: |

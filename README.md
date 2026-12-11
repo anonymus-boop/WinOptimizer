@@ -3,7 +3,7 @@
 A small, portable Windows 10 / 11 optimizer focused on gaming: less background RAM use, more CPU/GPU priority for games,
 lower input and network latency, faster-feeling desktop, and a real shutdown so CPU uptime resets on every boot.
 
-**One small `.exe` (about 100 KB), no install. Settings can be undone and most removed apps reinstalled (cleanup is permanent). A System Restore point is tried before applying.**
+**One small `.exe` (about 200 KB), no install. Settings can be undone and most removed apps reinstalled (cleanup is permanent). A System Restore point is tried before applying.**
 
 ## Download
 
@@ -11,7 +11,7 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 
 1. Run `WinOptimizer.exe` and click **Yes** when Windows asks for admin rights.
 2. If SmartScreen says "Windows protected your PC", click **More info → Run anyway** (the exe is not code-signed).
-3. Recommended tweaks are already switched on. Pick a category on the left to review them, click **Apply selected**, then **Restart PC**.
+3. Recommended tweaks are already switched on, except removing apps: choose those yourself. Pick a category on the left to review them, click **Apply selected**, then **Restart PC**.
 4. Changed your mind? Switch on just that tweak and click **Undo selected**.
 
 ## What it does
@@ -50,10 +50,15 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 The Microsoft Store, Edge, Xbox apps (needed for Game Pass / Game Bar), Photos, Calculator, Paint, Notepad, Camera, Snipping Tool and Media Player are never removed.
 
 **PC check** finds problems no tweak can fix: a monitor below its top refresh rate, desktop memory below its rated speed,
-Windows on a hard drive, a nearly full drive, or a slow Ethernet link. It also shows RAM use before and after.
+Windows on a hard drive, a nearly full drive, a slow Ethernet link, an old graphics driver, a single memory stick, or Resizable BAR
+being off (NVIDIA desktop cards). It also shows RAM use before and after.
+
+**Ping test** measures ping, jitter and lost packets to your router and to 1.1.1.1, and compares with before your first Apply.
+
+A green **ON** marks tweaks this PC already has.
 
 **Game Boost...** closes the apps you pick before you play and remembers your choice. It asks them to close, so they can still offer to save,
-and only force-closes one if you agree.
+and only force-closes one if you agree. **Add desktop shortcut** does the same with one double-click.
 
 **Automatic power** runs a small helper (about 20 MB of RAM, no admin rights) from `C:\Program Files\WinOptimizer`. It recognizes games
 from Steam, Xbox, Epic, Riot, GOG, EA, Ubisoft and Roblox folders, plus any game Windows already knows. If it misses one, add it with **Set game GPU...**.
@@ -63,6 +68,8 @@ from Steam, Xbox, Epic, Riot, GOG, EA, Ubisoft and Roblox folders, plus any game
 **Undo** puts back the settings you had before the first Apply. They are saved in `HKLM\SOFTWARE\WinOptimizer`.
 
 **Startup apps...** opens Windows' own startup list: turning off apps there is the biggest win for "usable right after boot".
+
+When it starts, the app asks GitHub whether there is a newer version. It sends nothing about you or your PC.
 
 ### What it deliberately does *not* do
 - No "RAM cleaner". The memory Task Manager shows as used is mostly cache that Windows frees instantly when a game needs it;
@@ -78,7 +85,8 @@ build.cmd
 ```
 
 It uses the C# compiler that is already part of Windows (no Visual Studio needed) and runs a self-test.
-Pushing a tag like `v1.0.1` makes GitHub Actions build it and attach the exe to a new release.
+To release, set the version in [`src/Program.cs`](src/Program.cs) and push the matching tag (like `v1.5.0`): GitHub Actions builds it,
+applies and undoes the tweaks on a throwaway PC, and attaches the exe to a new release if that worked.
 
 Design notes: [`docs/superpowers/specs/2026-12-10-win-optimizer-design.md`](docs/superpowers/specs/2026-12-10-win-optimizer-design.md)
 
