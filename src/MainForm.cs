@@ -191,7 +191,7 @@ public class MainForm : Form
                 if (on && MessageBox.Show(this, game + " already uses the most powerful GPU. Let Windows choose again?", "WinOptimizer", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
                 string now = GpuPreference(old, !on);
                 if (now == "") k.DeleteValue(d.FileName, false); else k.SetValue(d.FileName, now);
-                Log(game + (on ? ": Windows chooses the GPU again." : ": will use the most powerful GPU (only matters on PCs with two). Restart the game."));
+                Log(game + (on ? ": Windows chooses the GPU again." : ": will use the most powerful GPU (if the PC has two), and Automatic power now counts it as a game. Restart the game."));
             }
         }
     }

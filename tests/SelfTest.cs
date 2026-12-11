@@ -20,6 +20,7 @@ static class SelfTest
         foreach (var p in Tweaks.Validate()) Check(p, false);
         GpuPreference();
         MemorySpeed();
+        AutomaticPower();
         CaptureEveryTweak();
         UndoRestoresOldSettings();
         foreach (var f in PcCheck.Run()) Console.WriteLine("     [" + f.Level + "] " + f.Name + ": " + f.Desc);
@@ -50,6 +51,15 @@ static class SelfTest
         Check("no rated speed", PcCheck.RatedSpeed("H58G66CK8BX147") == 0);
         Check("slow memory", PcCheck.TooSlow(2133, 3200));
         Check("fine memory", !PcCheck.TooSlow(3200, 3200) && !PcCheck.TooSlow(1600, 3200) && !PcCheck.TooSlow(3200, 0));
+    }
+
+    static void AutomaticPower()
+    {
+        Check("fast only when charging and playing", AutoPower.Mode(true, true) == AutoPower.Fast && AutoPower.Mode(true, false) == AutoPower.Normal);
+        Check("saver on battery, even in a game", AutoPower.Mode(false, true) == AutoPower.Saver && AutoPower.Mode(false, false) == AutoPower.Saver);
+        Check("games", AutoPower.InGameFolder(@"D:\SteamLibrary\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe") && AutoPower.InGameFolder(@"C:\Program Files\Epic Games\Fortnite\Fortnite.exe"));
+        Check("not games", !AutoPower.InGameFolder(@"C:\Program Files (x86)\Epic Games\Launcher\Portal\EpicGamesLauncher.exe") && !AutoPower.InGameFolder(@"C:\Program Files (x86)\Steam\steam.exe"));
+        AutoPower.GameInFront();   // must not crash, whatever is in front
     }
 
     // Reading the current settings must work for every tweak on this PC. Apps are left out: listing them needs admin.

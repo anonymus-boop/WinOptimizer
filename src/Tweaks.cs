@@ -1,8 +1,11 @@
 // Every tweak = plain cmd.exe lines to apply and to undo. Edit this file to add your own.
 // Rules (checked by tests\SelfTest.cs): unique names, Apply and Undo not empty,
 // no % or & in commands (cmd.exe would expand/split them), balanced double quotes.
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Windows.Forms;
 using Microsoft.Win32;
 
 public class Tweak
@@ -58,15 +61,42 @@ public static class Tweaks
                               : "winget install --id " + storeId + " --source msstore --silent --accept-package-agreements --accept-source-agreements")) { Package = package };
     }
 
+    // Automatic power: a copy of this exe, started at sign-in. Program Files keeps it safe from being replaced or deleted by accident.
+    static readonly string AutoExe = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + @"\WinOptimizer\" + AutoPower.Name + ".exe";
+    public static readonly string
+        AutoInstall = Ps("Stop-Process -Name " + AutoPower.Name + " -Force -ErrorAction SilentlyContinue; Start-Sleep 1; New-Item -ItemType Directory -Force '" + Path.GetDirectoryName(AutoExe) + "' | Out-Null; " +
+            "Copy-Item -LiteralPath '" + Application.ExecutablePath.Replace("'", "''") + "' '" + AutoExe + "' -Force; Unblock-File '" + AutoExe + "'"),
+        // The wait lets the helper notice its startup entry is gone, reset the power mode and quit by itself.
+        AutoRemove = Ps("Start-Sleep 8; Stop-Process -Name " + AutoPower.Name + " -Force -ErrorAction SilentlyContinue; Start-Sleep 1; Remove-Item -LiteralPath '" + AutoExe + "' -Force -ErrorAction SilentlyContinue; exit 0");
+
+    // Power plan settings that only count on battery, in seconds or percent.
+    static string[] OnBattery(int screenOff, int sleep, int saverBelow)
+    {
+        return L("powercfg -setdcvalueindex scheme_current 7516b95f-f776-4464-8c53-06167f40cc99 3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e " + screenOff,
+            "powercfg -setdcvalueindex scheme_current 238c9fa8-0aad-41ed-83f4-97be242c8f20 29f6c1db-86da-48c5-9fdb-f2b67b1f44da " + sleep,
+            "powercfg -setdcvalueindex scheme_current de830923-a562-41af-a086-e3a2c6bad2da e69653ca-cf7f-4f05-aa73-cb833fa90ad4 " + saverBelow,
+            "powercfg -setactive scheme_current");
+    }
+
     public static readonly Tweak[] All = new[]
     {
+        // ---------- Battery (laptops only) ----------
+        IfAny(new Tweak("Battery", "Automatic power: fast only when charging and playing", true,
+            "Charging + game: full speed. Charging: normal. On battery: saver. Starts after a restart.",
+            AutoPower.Laptop ? L(Str(@"HKLM\" + AutoPower.RunKey, AutoPower.Name, "\\\"" + AutoExe + "\\\" --auto"), AutoInstall) : L(),
+            L(Del(@"HKLM\" + AutoPower.RunKey, AutoPower.Name), AutoRemove))),
+        IfAny(new Tweak("Battery", "Save battery when unplugged", true,
+            "On battery: screen off after 5 minutes, sleep after 15, energy saver below 30%. Charging stays the same.",
+            AutoPower.Laptop ? OnBattery(300, 900, 30) : L(),
+            OnBattery(180, 600, 20))),
+
         // ---------- Power ----------
-        new Tweak("Power", "Ultimate Performance power plan", true,
-            "Max CPU clocks, no core parking. Best on desktops / plugged-in laptops (uses more power).",
+        new Tweak("Power", "Ultimate Performance power plan", !AutoPower.Laptop,
+            "Max CPU clocks, no core parking. For desktops: on a laptop it drains the battery and blocks Automatic power.",
             L("powercfg -duplicatescheme " + ULTIMATE + " " + OUR_PLAN, "powercfg -setactive " + OUR_PLAN),
             L("powercfg -setactive " + BALANCED, "powercfg -delete " + OUR_PLAN)),
-        new Tweak("Power", "Disable power throttling", true,
-            "Stops Windows from slowing down apps it thinks are in the background.",
+        new Tweak("Power", "Disable power throttling", !AutoPower.Laptop,
+            "Stops Windows from slowing down apps it thinks are in the background. Uses more battery on laptops.",
             L(Dword(@"HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", "PowerThrottlingOff", "1")),
             L(Del(@"HKLM\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", "PowerThrottlingOff"))),
 
@@ -115,7 +145,7 @@ public static class Tweaks
             L(Ps("Get-ChildItem '" + TCPIP_IFS + "' | ForEach-Object { Remove-ItemProperty -Path $_.PSPath -Name TcpAckFrequency,TCPNoDelay -ErrorAction SilentlyContinue }; exit 0")))),
 
         // ---------- Network ----------
-        IfAny(new Tweak("Network", "Wi-Fi: power saving off", true,
+        IfAny(new Tweak("Network", "Wi-Fi: power saving off", !AutoPower.Laptop,
             "Wi-Fi stays fully awake, for fewer ping spikes. Mostly helps laptops on battery (uses more of it). Restart.",
             Nic.All.Any(n => n.Wifi)
                 ? L("powercfg -setacvalueindex scheme_current " + WIFI_POWER + " 0", "powercfg -setdcvalueindex scheme_current " + WIFI_POWER + " 0", "powercfg -setactive scheme_current")

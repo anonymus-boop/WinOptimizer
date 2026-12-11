@@ -18,8 +18,10 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 
 | Group | Tweak | Why |
 |---|---|---|
-| Power | Ultimate Performance power plan | Max CPU clocks, no core parking |
-| Power | Disable power throttling | Windows stops slowing "background" apps |
+| Battery *(laptops)* | Automatic power | Full speed while charging and playing, normal while charging, power saving on battery |
+| Battery *(laptops)* | Save battery when unplugged | On battery: screen off after 5 min, sleep after 15 min, energy saver below 30% |
+| Power | Ultimate Performance power plan *(optional on laptops)* | Max CPU clocks, no core parking |
+| Power | Disable power throttling *(optional on laptops)* | Windows stops slowing "background" apps |
 | Gaming & GPU | Game Mode on | Game gets priority, updates paused while playing |
 | Gaming & GPU | Hardware-accelerated GPU scheduling | Lower GPU latency, slightly more FPS |
 | Gaming & GPU | Disable Game DVR background recording | Frees FPS and RAM |
@@ -48,6 +50,9 @@ The Microsoft Store, Edge, Xbox apps (needed for Game Pass / Game Bar), Photos, 
 
 **PC check** finds problems no tweak can fix: a monitor below its top refresh rate, desktop memory below its rated speed,
 Windows on a hard drive, a nearly full drive, or a slow Ethernet link. It also shows RAM use before and after.
+
+**Automatic power** runs a small helper (about 20 MB of RAM, no admin rights) from `C:\Program Files\WinOptimizer`. It recognizes games
+from Steam, Xbox, Epic, Riot, GOG, EA, Ubisoft and Roblox folders, plus any game Windows already knows. If it misses one, add it with **Set game GPU...**.
 
 **Set game GPU...** makes a game use the most powerful graphics card on PCs that have two. Choose the same game again to turn it off.
 

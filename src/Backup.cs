@@ -98,6 +98,8 @@ public static class Backup
             }
             else if (cmd == "powercfg -h off" && Equals(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled", 1), 0))
                 undo.Add("echo Hibernation was already off - nothing to undo.");
+            else if (cmd == Tweaks.AutoInstall)
+                undo.Add(Tweaks.AutoRemove);
             else if (cmd.Contains("Set-DnsClientServerAddress"))
                 undo.AddRange(DnsUndo());
         }
