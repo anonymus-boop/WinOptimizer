@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -21,7 +22,7 @@ public class MainForm : Form
     const TextFormatFlags TextFlags = TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
 
     readonly HashSet<Tweak> chosen = new HashSet<Tweak>();
-    readonly ListBox list = new ListBox();
+    readonly RowList list = new RowList();
     readonly TextBox log = new TextBox();
     readonly Label title = new Label(), count = new Label(), status = new Label();
     readonly List<Nav> navs = new List<Nav>();
@@ -54,12 +55,20 @@ public class MainForm : Form
         list.BackColor = Bg;
         list.IntegralHeight = false;
         list.Dock = DockStyle.Fill;
-        list.DrawItem += DrawRow;
+        list.DrawItem += delegate(object o, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Bounds.Width <= 0) return;
+            // Draw off-screen, then show the finished row at once, so it never flashes.
+            using (var row = new Bitmap(e.Bounds.Width, e.Bounds.Height, PixelFormat.Format32bppRgb))
+            {
+                using (var g = Graphics.FromImage(row)) DrawRow(g, e, new Rectangle(0, 0, row.Width, row.Height));
+                e.Graphics.DrawImage(row, e.Bounds);
+            }
+        };
         list.MouseDown += delegate(object o, MouseEventArgs e) { int i = RowAt(e.Location); if (i >= 0 && e.Button == MouseButtons.Left) Toggle(i); };
         list.MouseMove += delegate(object o, MouseEventArgs e) { SetHover(RowAt(e.Location)); };
         list.MouseLeave += delegate { SetHover(-1); };
         list.KeyDown += delegate(object o, KeyEventArgs e) { if (e.KeyCode == Keys.Space && list.SelectedIndex >= 0) { Toggle(list.SelectedIndex); e.Handled = true; } };
-        list.SelectedIndexChanged += delegate { list.Invalidate(); };
         list.HandleCreated += delegate { SetWindowTheme(list.Handle, "DarkMode_Explorer", null); };
         inputs.Add(list);
 
@@ -233,20 +242,18 @@ public class MainForm : Form
         if (i >= 0) list.Invalidate(list.GetItemRectangle(i));
     }
 
-    void DrawRow(object sender, DrawItemEventArgs e)
+    void DrawRow(Graphics g, DrawItemEventArgs e, Rectangle row)
     {
-        if (e.Index < 0) return;
         var t = list.Items[e.Index] as Tweak;
         var f = list.Items[e.Index] as Finding;
-        var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var b = new SolidBrush(Bg)) g.FillRectangle(b, e.Bounds);
+        g.Clear(Bg);
 
-        var card = new Rectangle(e.Bounds.X, e.Bounds.Y + P(3), e.Bounds.Width - P(6), e.Bounds.Height - P(6));
+        var card = new Rectangle(row.X, row.Y + P(3), row.Width - P(6), row.Height - P(6));
         using (var path = Round(card, P(10)))
         {
             using (var b = new SolidBrush(e.Index == hover ? CardHover : Card)) g.FillPath(b, path);
-            if (list.Focused && e.Index == list.SelectedIndex)   // keyboard focus ring
+            if (list.Focused && e.Index == list.SelectedIndex && (e.State & DrawItemState.NoFocusRect) == 0)   // focus ring, for keyboard users only
                 using (var pen = new Pen(Color.FromArgb(150, Accent), P(1))) g.DrawPath(pen, path);
         }
 
@@ -403,6 +410,19 @@ public class MainForm : Form
         base.OnHandleCreated(e);
         int dark = 1;
         DwmSetWindowAttribute(Handle, 20, ref dark, 4);   // dark title bar (Win10 20H1+ / Win11); ignored elsewhere
+    }
+
+    class RowList : ListBox
+    {
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg != 0x14) { base.WndProc(ref m); return; }   // 0x14 = WM_ERASEBKGND
+            // Rows paint over themselves; wiping them first is what made the list flash. Only clear the space below the last one.
+            int top = Items.Count == 0 ? 0 : Math.Max(0, GetItemRectangle(Items.Count - 1).Bottom);
+            if (top < ClientSize.Height)
+                using (var g = Graphics.FromHdc(m.WParam)) using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, 0, top, ClientSize.Width, ClientSize.Height - top);
+            m.Result = (IntPtr)1;
+        }
     }
 
     // Sidebar category entry: name on the left, "selected/total" on the right.
