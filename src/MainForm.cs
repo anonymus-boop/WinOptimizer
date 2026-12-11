@@ -3,12 +3,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 public class MainForm : Form
 {
@@ -17,6 +17,7 @@ public class MainForm : Form
         Fg = Color.FromArgb(237, 237, 242), Muted = Color.FromArgb(154, 154, 174),
         Accent = Color.FromArgb(124, 92, 255), AccentHot = Color.FromArgb(143, 117, 255), Off = Color.FromArgb(58, 58, 72);
     const string AllGroups = "All tweaks";
+    public const string CheckGroup = "PC check";
     const TextFormatFlags TextFlags = TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
 
     readonly HashSet<Tweak> chosen = new HashSet<Tweak>();
@@ -110,12 +111,13 @@ public class MainForm : Form
         // ----- sidebar: brand, categories, extra actions -----
         var side = new Panel { Dock = DockStyle.Left, Width = P(240), BackColor = Side, Padding = new Padding(P(14), P(18), P(14), P(14)) };
         var navPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side, AutoScroll = true };
-        var groups = new List<string> { AllGroups };
+        var groups = new List<string> { CheckGroup, AllGroups };
         foreach (var t in Tweaks.All) if (!groups.Contains(t.Group)) groups.Add(t.Group);
         foreach (var g in groups) { var n = new Nav(g, this); navs.Add(n); inputs.Add(n); navPanel.Controls.Add(n); }
 
-        var extras = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(96), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side };
+        var extras = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(140), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side };
         foreach (var b in new[] {
+            Btn("Set game GPU...", false, delegate { SetGameGpu(); }),
             Btn("Startup apps...", false, delegate { Process.Start("ms-settings:startupapps"); }),
             Btn("Restart PC", false, delegate
             {
@@ -143,7 +145,7 @@ public class MainForm : Form
     }
 
     // ---------- list ----------
-    void ShowGroup(string group)
+    public void ShowGroup(string group)
     {
         title.Text = group;
         list.BeginUpdate();
@@ -153,6 +155,44 @@ public class MainForm : Form
         hover = -1;
         foreach (var n in navs) { n.Selected = n.Group == group; n.Invalidate(); }
         Changed();
+        if (group == CheckGroup) ShowCheck();
+    }
+
+    async void ShowCheck()
+    {
+        count.Text = "Checking your PC...";
+        var found = await Task.Run(new Func<List<Finding>>(PcCheck.Run));
+        if (title.Text != CheckGroup) return;   // user moved on meanwhile
+        list.Items.Clear();
+        foreach (var f in found) list.Items.Add(f);
+        int fix = found.Count(f => f.Level == Level.Fix);
+        count.Text = fix == 0 ? "No problems found." : fix + (fix == 1 ? " thing" : " things") + " to fix. This can help more than all the tweaks.";
+    }
+
+    // Same setting as Settings > System > Display > Graphics.
+    void SetGameGpu()
+    {
+        using (var d = new OpenFileDialog { Title = "Choose the game's .exe (not its launcher)", Filter = "Programs (*.exe)|*.exe" })
+        {
+            if (d.ShowDialog(this) != DialogResult.OK) return;
+            using (var k = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences"))
+            {
+                string old = k.GetValue(d.FileName) as string, game = Path.GetFileName(d.FileName);
+                bool on = (old ?? "").Contains("GpuPreference=2;");
+                if (on && MessageBox.Show(this, game + " already uses the most powerful GPU. Let Windows choose again?", "WinOptimizer", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                string now = GpuPreference(old, !on);
+                if (now == "") k.DeleteValue(d.FileName, false); else k.SetValue(d.FileName, now);
+                Log(game + (on ? ": Windows chooses the GPU again." : ": will use the most powerful GPU (only matters on PCs with two). Restart the game."));
+            }
+        }
+    }
+
+    // Windows keeps several settings in one string, e.g. "SwapEffectUpgradeEnable=1;GpuPreference=2;".
+    public static string GpuPreference(string old, bool powerful)
+    {
+        var parts = (old ?? "").Split(';').Where(p => p != "" && !p.StartsWith("GpuPreference=")).ToList();
+        if (powerful) parts.Add("GpuPreference=2");
+        return string.Concat(parts.Select(p => p + ";"));
     }
 
     void Changed()
@@ -164,6 +204,7 @@ public class MainForm : Form
 
     string CountText(string group)
     {
+        if (group == CheckGroup) return "";
         int on = 0, all = 0;
         foreach (var t in Tweaks.All) if (group == AllGroups || t.Group == group) { all++; if (chosen.Contains(t)) on++; }
         return on + "/" + all;
@@ -177,7 +218,8 @@ public class MainForm : Form
 
     void Toggle(int i)
     {
-        var t = (Tweak)list.Items[i];
+        var t = list.Items[i] as Tweak;
+        if (t == null) return;   // PC check rows have no switch
         if (!chosen.Remove(t)) chosen.Add(t);
         Changed();
     }
@@ -194,7 +236,8 @@ public class MainForm : Form
     void DrawRow(object sender, DrawItemEventArgs e)
     {
         if (e.Index < 0) return;
-        var t = (Tweak)list.Items[e.Index];
+        var t = list.Items[e.Index] as Tweak;
+        var f = list.Items[e.Index] as Finding;
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var b = new SolidBrush(Bg)) g.FillRectangle(b, e.Bounds);
@@ -207,19 +250,26 @@ public class MainForm : Form
                 using (var pen = new Pen(Color.FromArgb(150, Accent), P(1))) g.DrawPath(pen, path);
         }
 
-        bool on = chosen.Contains(t);
         var sw = new Rectangle(card.X + P(18), card.Y + (card.Height - P(22)) / 2, P(42), P(22));
-        using (var path = Round(sw, P(11))) using (var b = new SolidBrush(on ? Accent : Off)) g.FillPath(b, path);
-        int k = P(16);
-        using (var b = new SolidBrush(on ? Color.White : Color.FromArgb(170, 170, 186)))
-            g.FillEllipse(b, on ? sw.Right - k - P(3) : sw.X + P(3), sw.Y + P(3), k, k);
+        Color mark = f == null ? Accent : f.Level == Level.Fix ? Color.FromArgb(255, 176, 64) : f.Level == Level.Ok ? Color.FromArgb(72, 199, 142) : Muted;
+        if (t != null)
+        {
+            bool on = chosen.Contains(t);
+            using (var path = Round(sw, P(11))) using (var b = new SolidBrush(on ? Accent : Off)) g.FillPath(b, path);
+            int k = P(16);
+            using (var b = new SolidBrush(on ? Color.White : Color.FromArgb(170, 170, 186)))
+                g.FillEllipse(b, on ? sw.Right - k - P(3) : sw.X + P(3), sw.Y + P(3), k, k);
+        }
+        else using (var b = new SolidBrush(mark)) g.FillEllipse(b, sw.X + P(13), sw.Y + P(3), P(16), P(16));
 
+        string name = t != null ? t.Name : f.Name, desc = t != null ? t.Desc : f.Desc;
         int x = sw.Right + P(18), w = card.Right - x - P(18);
-        int nameW = Math.Min(w, TextRenderer.MeasureText(g, t.Name, nameFont, Size.Empty, TextFormatFlags.NoPrefix).Width);
-        TextRenderer.DrawText(g, t.Name, nameFont, new Rectangle(x, card.Y + P(8), w, P(24)), Fg, TextFlags);
-        TextRenderer.DrawText(g, t.Desc, Font, new Rectangle(x, card.Y + P(32), w, P(22)), Muted, TextFlags);
+        int nameW = Math.Min(w, TextRenderer.MeasureText(g, name, nameFont, Size.Empty, TextFormatFlags.NoPrefix).Width);
+        TextRenderer.DrawText(g, name, nameFont, new Rectangle(x, card.Y + P(8), w, P(24)), Fg, TextFlags);
+        TextRenderer.DrawText(g, desc, Font, new Rectangle(x, card.Y + P(32), w, P(22)), Muted, TextFlags);
 
         int bx = x + nameW + P(8);
+        if (f != null) { Badge(g, f.Level == Level.Fix ? "FIX THIS" : f.Level == Level.Ok ? "OK" : "INFO", bx, card.Y + P(12), Color.FromArgb(44, 44, 56), mark); return; }
         if (t.Recommended) bx = Badge(g, "RECOMMENDED", bx, card.Y + P(12), Color.FromArgb(48, 124, 92, 255), Color.FromArgb(178, 160, 255));
         if (title.Text == AllGroups) Badge(g, t.Group.ToUpperInvariant(), bx, card.Y + P(12), Color.FromArgb(44, 44, 56), Muted);
     }
@@ -280,6 +330,19 @@ public class MainForm : Form
     {
         var todo = Tweaks.All.Where(chosen.Contains).ToList();
         if (todo.Count == 0) { MessageBox.Show(this, "Turn on at least one tweak first.", "WinOptimizer"); return; }
+        if (!apply)
+        {
+            todo.Reverse();   // e.g. a setting inside a power plan before the plan itself
+            int unsaved = todo.Count(t => Backup.Load(t.Name) == null);
+            if (unsaved > 0)
+            {
+                var answer = MessageBox.Show(this, "For " + unsaved + " of these " + todo.Count + " tweaks there are no saved settings, because this version has not applied them on this PC.\n\n" +
+                    "Reset those to Windows defaults as well? This can also reinstall apps.\n\nYes = reset them    No = skip them", "WinOptimizer", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+                if (answer == DialogResult.Cancel) return;
+                if (answer == DialogResult.No) todo.RemoveAll(t => Backup.Load(t.Name) == null);
+                if (todo.Count == 0) return;
+            }
+        }
 
         foreach (var c in inputs) c.Enabled = false;
         log.Clear();
@@ -290,13 +353,26 @@ public class MainForm : Form
                 Status("Creating a System Restore point...");
                 Log("Creating a System Restore point (can take a minute; Windows allows one per 24 h)...");
                 Exec(Tweaks.RestorePoint);
+                try { if (Backup.Before == null) Backup.Before = PcCheck.Usage(); }
+                catch (Exception ex) { Log("    ! Could not save the before figures: " + ex.Message); }
             }
             for (int i = 0; i < todo.Count; i++)
             {
                 var t = todo[i];
                 Status((apply ? "Applying " : "Undoing ") + (i + 1) + " of " + todo.Count + ": " + t.Name);
                 Log((apply ? "APPLY  " : "UNDO   ") + t.Name);
-                foreach (var cmd in apply ? t.Apply : t.Undo) Exec(cmd);
+                if (apply)
+                {
+                    try { Backup.Save(t); }
+                    catch (Exception ex) { Log("    ! Skipped, your current setting could not be saved: " + ex.Message); continue; }
+                    foreach (var cmd in t.Apply) Exec(cmd);
+                }
+                else
+                {
+                    bool ok = true;
+                    foreach (var cmd in Backup.Load(t.Name) ?? t.Undo) ok &= Exec(cmd);
+                    if (ok) Backup.Forget(t.Name);   // kept after an error, so Undo can be tried again
+                }
             }
         });
         Log("Done. Restart your PC so everything takes effect.");
@@ -305,29 +381,13 @@ public class MainForm : Form
     }
 
     // Runs one cmd.exe line; logs only failures so the log stays readable.
-    void Exec(string cmd)
+    bool Exec(string cmd)
     {
-        try
-        {
-            var oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
-            var psi = new ProcessStartInfo("cmd.exe", "/c " + cmd)
-            {
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = oem, StandardErrorEncoding = oem
-            };
-            using (var p = Process.Start(psi))
-            {
-                var err = p.StandardError.ReadToEndAsync();
-                var output = p.StandardOutput.ReadToEnd();
-                p.WaitForExit();
-                if (cmd.StartsWith("echo ")) Log("    " + output.Trim());
-                // PowerShell can exit 0 after an error, so stderr counts as a failure too.
-                else if (p.ExitCode != 0 || err.Result.Trim() != "")
-                    Log("    ! exit " + p.ExitCode + ": " + (err.Result + " " + output).Trim().Replace("\r\n", " ") + "\r\n      (" + cmd + ")");
-            }
-        }
-        catch (Exception ex) { Log("    ! " + ex.Message + " (" + cmd + ")"); }
+        string text;
+        bool ok = Shell.Run(cmd, out text);
+        if (!ok) Log("    ! " + text.Replace("\r\n", " ") + "\r\n      (" + cmd + ")");
+        else if (cmd.StartsWith("echo ")) Log("    " + text);
+        return ok;
     }
 
     void Ui(Action a) { if (InvokeRequired) BeginInvoke(a); else a(); }

@@ -28,6 +28,8 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 | Latency & input | Turn off mouse acceleration | 1:1 aim |
 | Latency & input | Disable Nagle's algorithm | Small packets sent immediately |
 | Network | Cloudflare DNS 1.1.1.1 | Faster website lookups |
+| Network | Wi-Fi: power saving off | Fewer ping spikes, mostly on laptops running on battery |
+| Network | Ethernet: power saving off, *(optional)* low-latency mode | Fewer small lag spikes; low-latency mode costs some CPU |
 | Network | Remove network throttling | No packet limit while media plays |
 | Network | Stop uploading updates to other PCs | Less background traffic / jitter |
 | RAM & background | Turn off background apps, Widgets, Edge background mode, telemetry, ads/auto-installed apps | Less RAM and CPU used when idle |
@@ -43,6 +45,13 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 | Remove apps | Clipchamp, News, Weather, Get Help, Tips, Solitaire, Feedback Hub, Maps, Mail & Calendar, Office hub, To Do, Power Automate, Copilot, Family, Movies & TV, Mixed Reality, 3D Viewer, People, Skype, Dev Home, Candy Crush; *(optional)* Outlook, Teams, Phone Link, Quick Assist | Less clutter, less background RAM. Undo reinstalls from the Microsoft Store, except Tips, Solitaire, Maps, 3D Viewer, People, Skype, Dev Home and Candy Crush (look for those in the Store yourself) |
 
 The Microsoft Store, Edge, Xbox apps (needed for Game Pass / Game Bar), Photos, Calculator, Paint, Notepad, Camera, Snipping Tool and Media Player are never removed.
+
+**PC check** finds problems no tweak can fix: a monitor below its top refresh rate, desktop memory below its rated speed,
+Windows on a hard drive, a nearly full drive, or a slow Ethernet link. It also shows RAM use before and after.
+
+**Set game GPU...** makes a game use the most powerful graphics card on PCs that have two. Choose the same game again to turn it off.
+
+**Undo** puts back the settings you had before the first Apply. They are saved in `HKLM\SOFTWARE\WinOptimizer`.
 
 **Startup apps...** opens Windows' own startup list: turning off apps there is the biggest win for "usable right after boot".
 

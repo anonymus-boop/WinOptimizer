@@ -2,10 +2,12 @@
 // Rules (checked by tests\SelfTest.cs): unique names, Apply and Undo not empty,
 // no % or & in commands (cmd.exe would expand/split them), balanced double quotes.
 using System.Collections.Generic;
+using System.Linq;
+using Microsoft.Win32;
 
 public class Tweak
 {
-    public string Group, Name, Desc;
+    public string Group, Name, Desc, Package;   // Package = Store app this tweak removes, else null
     public bool Recommended;
     public string[] Apply, Undo;
 
@@ -20,19 +22,30 @@ public static class Tweaks
     const string MM = @"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile";
     const string GAMES = MM + @"\Tasks\Games";
     const string ULTIMATE = "e9a42b02-d5df-448d-aa00-03f14749eb61";   // Windows' hidden Ultimate Performance template
-    const string OUR_PLAN = "77777777-7777-4777-8777-777777777777";   // fixed id so re-applying never makes duplicates
-    const string BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e";
+    public const string OUR_PLAN = "77777777-7777-4777-8777-777777777777";   // fixed id so re-applying never makes duplicates
+    public const string BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e";
+    const string WIFI_POWER = "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1 12bbebe6-58d6-4636-95bb-3217ef867c1a";   // power plan: wireless adapter power saving
     const string TCPIP_IFS = @"HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces";
     const string CDM = @"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
 
     public const string RestorePoint = "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Enable-ComputerRestore -Drive ($env:SystemDrive + '\\'); Checkpoint-Computer -Description 'WinOptimizer' -RestorePointType MODIFY_SETTINGS\"";
 
-    static string Dword(string key, string name, string value) { return "reg add \"" + key + "\" /v \"" + name + "\" /t REG_DWORD /d " + value + " /f"; }
-    static string Str(string key, string name, string value) { return "reg add \"" + key + "\" /v \"" + name + "\" /t REG_SZ /d \"" + value + "\" /f"; }
-    static string Del(string key, string name) { return "reg delete \"" + key + "\" /v \"" + name + "\" /f"; }
-    static string Ps(string script) { return "powershell -NoProfile -ExecutionPolicy Bypass -Command \"" + script + "\""; }
+    public static string Dword(string key, string name, string value) { return "reg add \"" + key + "\" /v \"" + name + "\" /t REG_DWORD /d " + value + " /f"; }
+    public static string Str(string key, string name, string value) { return "reg add \"" + key + "\" /v \"" + name + "\" /t REG_SZ /d \"" + value + "\" /f"; }
+    public static string Del(string key, string name) { return "reg delete \"" + key + "\" /v \"" + name + "\" /f"; }
+    public static string Ps(string script) { return "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$ProgressPreference = 'SilentlyContinue'; " + script + "\""; }
     static string[] L(params string[] lines) { return lines; }
     static string Nothing(string why) { return "echo " + why; }
+
+    // Hides a tweak on PCs it can do nothing for (e.g. Ethernet tweaks without an Ethernet port).
+    static Tweak IfAny(Tweak t) { return t.Apply.Length > 0 ? t : null; }
+
+    static string[] NagleOff()
+    {
+        string path = TCPIP_IFS.Replace("HKLM:", "HKLM");
+        using (var k = Registry.LocalMachine.OpenSubKey(path.Substring(5)))
+            return k == null ? L() : k.GetSubKeyNames().SelectMany(n => L(Dword(path + "\\" + n, "TcpAckFrequency", "1"), Dword(path + "\\" + n, "TCPNoDelay", "1"))).ToArray();
+    }
 
     // Removes a preinstalled Store app for all users and stops it coming back for new users.
     // Undo reinstalls it from the Microsoft Store via winget when the Store still has it.
@@ -42,10 +55,10 @@ public static class Tweaks
             L(Ps("Get-AppxPackage -AllUsers -Name '" + package + "' | Remove-AppxPackage -AllUsers; " +
                  "Get-AppxProvisionedPackage -Online | Where-Object DisplayName -like '" + package + "' | Remove-AppxProvisionedPackage -Online | Out-Null")),
             L(storeId == null ? Nothing("No automatic reinstall for " + name + " - look for it in the Microsoft Store.")
-                              : "winget install --id " + storeId + " --source msstore --silent --accept-package-agreements --accept-source-agreements"));
+                              : "winget install --id " + storeId + " --source msstore --silent --accept-package-agreements --accept-source-agreements")) { Package = package };
     }
 
-    public static readonly Tweak[] All =
+    public static readonly Tweak[] All = new[]
     {
         // ---------- Power ----------
         new Tweak("Power", "Ultimate Performance power plan", true,
@@ -96,12 +109,28 @@ public static class Tweaks
             "1:1 mouse movement for consistent aim. Sign out or restart to apply.",
             L(Str(@"HKCU\Control Panel\Mouse", "MouseSpeed", "0"), Str(@"HKCU\Control Panel\Mouse", "MouseThreshold1", "0"), Str(@"HKCU\Control Panel\Mouse", "MouseThreshold2", "0")),
             L(Str(@"HKCU\Control Panel\Mouse", "MouseSpeed", "1"), Str(@"HKCU\Control Panel\Mouse", "MouseThreshold1", "6"), Str(@"HKCU\Control Panel\Mouse", "MouseThreshold2", "10"))),
-        new Tweak("Latency & input", "Disable Nagle's algorithm (TCP)", true,
+        IfAny(new Tweak("Latency & input", "Disable Nagle's algorithm (TCP)", true,
             "Sends small network packets right away instead of bundling them. Helps games that use TCP.",
-            L(Ps("Get-ChildItem '" + TCPIP_IFS + "' | ForEach-Object { Set-ItemProperty -Path $_.PSPath -Name TcpAckFrequency -Value 1 -Type DWord; Set-ItemProperty -Path $_.PSPath -Name TCPNoDelay -Value 1 -Type DWord }")),
-            L(Ps("Get-ChildItem '" + TCPIP_IFS + "' | ForEach-Object { Remove-ItemProperty -Path $_.PSPath -Name TcpAckFrequency,TCPNoDelay -ErrorAction SilentlyContinue }"))),
+            NagleOff(),
+            L(Ps("Get-ChildItem '" + TCPIP_IFS + "' | ForEach-Object { Remove-ItemProperty -Path $_.PSPath -Name TcpAckFrequency,TCPNoDelay -ErrorAction SilentlyContinue }; exit 0")))),
 
         // ---------- Network ----------
+        IfAny(new Tweak("Network", "Wi-Fi: power saving off", true,
+            "Wi-Fi stays fully awake, for fewer ping spikes. Mostly helps laptops on battery (uses more of it). Restart.",
+            Nic.All.Any(n => n.Wifi)
+                ? L("powercfg -setacvalueindex scheme_current " + WIFI_POWER + " 0", "powercfg -setdcvalueindex scheme_current " + WIFI_POWER + " 0", "powercfg -setactive scheme_current")
+                    .Concat(Nic.Set(true, false, "*PacketCoalescing=0", "MIMOPowerSaveMode=3", "uAPSDSupport=0")).ToArray()
+                : L(),
+            L("powercfg -setacvalueindex scheme_current " + WIFI_POWER + " 0", "powercfg -setdcvalueindex scheme_current " + WIFI_POWER + " 2", "powercfg -setactive scheme_current")
+                .Concat(Nic.Set(true, true, "*PacketCoalescing=0", "MIMOPowerSaveMode=3", "uAPSDSupport=0")).ToArray())),
+        IfAny(new Tweak("Network", "Ethernet: power saving off", true,
+            "The network card no longer dozes (Energy Efficient / Green Ethernet): fewer small lag spikes and dropouts. Restart.",
+            Nic.Set(false, false, "*EEE=0", "AdvancedEEE=0", "EEELinkAdvertisement=0", "EnableGreenEthernet=0", "EnableExtraPowerSaving=0", "PowerSavingMode=0", "*SelectiveSuspend=0"),
+            Nic.Set(false, true, "*EEE=0", "AdvancedEEE=0", "EEELinkAdvertisement=0", "EnableGreenEthernet=0", "EnableExtraPowerSaving=0", "PowerSavingMode=0", "*SelectiveSuspend=0"))),
+        IfAny(new Tweak("Network", "Ethernet: low-latency mode", false,
+            "Handles every packet right away (interrupt moderation off). Uses more CPU, so weaker PCs can lose FPS. Restart.",
+            Nic.Set(false, false, "*InterruptModeration=0"),
+            Nic.Set(false, true, "*InterruptModeration=0"))),
         new Tweak("Network", "Cloudflare DNS 1.1.1.1", true,
             "Faster, private website lookups (browser feels quicker). Does not change in-game ping itself.",
             L(Ps("Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1','2606:4700:4700::1111','2606:4700:4700::1001') }; Clear-DnsClientCache")),
@@ -213,7 +242,7 @@ public static class Tweaks
         App("Teams", false, "Only if you don't use Teams for school/work.", "MSTeams", "XP8BT8DW290MPQ"),
         App("Phone Link", false, "Only if you don't connect your phone to the PC.", "Microsoft.YourPhone", "9NMPJ99VJBWV"),
         App("Quick Assist", false, "Remote help tool. Scammers often ask people to open it.", "MicrosoftCorporationII.QuickAssist", "9P7BP5VNWKX5"),
-    };
+    }.Where(t => t != null).ToArray();
 
     // Returns problems found in the table; empty list = OK. Used by tests\SelfTest.cs.
     public static List<string> Validate()
