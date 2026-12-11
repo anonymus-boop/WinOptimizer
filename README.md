@@ -3,7 +3,7 @@
 A small, portable Windows 10 / 11 optimizer focused on gaming: less background RAM use, more CPU/GPU priority for games,
 lower input and network latency, faster-feeling desktop, and a real shutdown so CPU uptime resets on every boot.
 
-**One small `.exe` (under 100 KB), no install. Settings can be undone and most removed apps reinstalled (cleanup is permanent). A System Restore point is tried before applying.**
+**One small `.exe` (about 100 KB), no install. Settings can be undone and most removed apps reinstalled (cleanup is permanent). A System Restore point is tried before applying.**
 
 ## Download
 
