@@ -41,7 +41,7 @@ public static class Tweaks
         return new Tweak("Remove apps", "Remove " + name, recommended, desc,
             L(Ps("Get-AppxPackage -AllUsers -Name '" + package + "' | Remove-AppxPackage -AllUsers; " +
                  "Get-AppxProvisionedPackage -Online | Where-Object DisplayName -like '" + package + "' | Remove-AppxProvisionedPackage -Online | Out-Null")),
-            L(storeId == null ? Nothing("Microsoft no longer offers " + name + " in the Store - nothing to reinstall.")
+            L(storeId == null ? Nothing("No automatic reinstall for " + name + " - look for it in the Microsoft Store.")
                               : "winget install --id " + storeId + " --source msstore --silent --accept-package-agreements --accept-source-agreements"));
     }
 

@@ -157,7 +157,7 @@ public class MainForm : Form
 
     void Changed()
     {
-        count.Text = chosen.Count + " of " + Tweaks.All.Length + " selected   ·   a System Restore point is made before applying   ·   everything can be undone";
+        count.Text = chosen.Count + " of " + Tweaks.All.Length + " selected   ·   a System Restore point is tried first   ·   settings can be undone, cleanup can't";
         foreach (var n in navs) n.Invalidate();
         list.Invalidate();
     }
@@ -321,7 +321,9 @@ public class MainForm : Form
                 var err = p.StandardError.ReadToEndAsync();
                 var output = p.StandardOutput.ReadToEnd();
                 p.WaitForExit();
-                if (p.ExitCode != 0)
+                if (cmd.StartsWith("echo ")) Log("    " + output.Trim());
+                // PowerShell can exit 0 after an error, so stderr counts as a failure too.
+                else if (p.ExitCode != 0 || err.Result.Trim() != "")
                     Log("    ! exit " + p.ExitCode + ": " + (err.Result + " " + output).Trim().Replace("\r\n", " ") + "\r\n      (" + cmd + ")");
             }
         }

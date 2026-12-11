@@ -3,7 +3,7 @@
 A small, portable Windows 10 / 11 optimizer focused on gaming: less background RAM use, more CPU/GPU priority for games,
 lower input and network latency, faster-feeling desktop, and a real shutdown so CPU uptime resets on every boot.
 
-**One ~50 KB `.exe`, no install. Every tweak can be undone, and a System Restore point is made before applying.**
+**One ~50 KB `.exe`, no install. Settings can be undone and most removed apps reinstalled (cleanup is permanent). A System Restore point is tried before applying.**
 
 ## Download
 
@@ -40,7 +40,7 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 | Boot & speed | No web results in Start search | Faster, local-only search |
 | Boot & speed | *(optional)* Transparency off, hibernation off | Less GPU use / several GB of disk back |
 | Cleanup | Delete temp files, *(optional)* old Windows Update files | Free disk space |
-| Remove apps | Clipchamp, News, Weather, Get Help, Tips, Solitaire, Feedback Hub, Maps, Mail & Calendar, Office hub, To Do, Power Automate, Copilot, Family, Movies & TV, Mixed Reality, 3D Viewer, People, Skype, Dev Home, Candy Crush; *(optional)* Outlook, Teams, Phone Link, Quick Assist | Less clutter, less background RAM. Undo reinstalls from the Microsoft Store where Microsoft still offers the app |
+| Remove apps | Clipchamp, News, Weather, Get Help, Tips, Solitaire, Feedback Hub, Maps, Mail & Calendar, Office hub, To Do, Power Automate, Copilot, Family, Movies & TV, Mixed Reality, 3D Viewer, People, Skype, Dev Home, Candy Crush; *(optional)* Outlook, Teams, Phone Link, Quick Assist | Less clutter, less background RAM. Undo reinstalls from the Microsoft Store, except Tips, Solitaire, Maps, 3D Viewer, People, Skype, Dev Home and Candy Crush (look for those in the Store yourself) |
 
 The Microsoft Store, Edge, Xbox apps (needed for Game Pass / Game Bar), Photos, Calculator, Paint, Notepad, Camera, Snipping Tool and Media Player are never removed.
 
