@@ -79,7 +79,7 @@ public static class Tweaks
     }
 
     // Automatic power: a copy of this exe, started at sign-in. Program Files keeps it safe from being replaced or deleted by accident.
-    static readonly string AutoExe = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + @"\WinOptimizer\" + AutoPower.Name + ".exe";
+    public static readonly string AutoExe = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + @"\WinOptimizer\" + AutoPower.Name + ".exe";
     public static readonly string
         AutoInstall = Ps("Stop-Process -Name " + AutoPower.Name + " -Force -ErrorAction SilentlyContinue; Start-Sleep 1; New-Item -ItemType Directory -Force '" + Path.GetDirectoryName(AutoExe) + "' | Out-Null; " +
             "Copy-Item -LiteralPath '" + Application.ExecutablePath.Replace("'", "''") + "' '" + AutoExe + "' -Force; Unblock-File '" + AutoExe + "'"),

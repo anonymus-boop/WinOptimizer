@@ -12,7 +12,8 @@ using Microsoft.Win32;
 public static class AutoPower
 {
     public const string Name = "WinOptimizerAuto", RunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
-    public static readonly bool Laptop = (SystemInformation.PowerStatus.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0;
+    public static readonly bool Laptop = (SystemInformation.PowerStatus.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0
+        || Environment.GetEnvironmentVariable("WINOPTIMIZER_TEST_LAPTOP") == "1";   // lets GitHub's test PC try the laptop tweaks
 
     public static readonly Guid Fast = new Guid("ded574b5-45a0-4f42-8737-46345c09c238"),    // Best performance
         Normal = Guid.Empty,                                                                // Balanced

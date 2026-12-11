@@ -1,17 +1,33 @@
 name: release
+# Every push is tested. A v* tag is also released, but only if all tests pass.
 on:
   push:
+    branches: [main]
     tags: ['v*']
 permissions:
   contents: write
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: .\build.cmd
         shell: cmd
+      - name: The app opens
+        shell: powershell
+        run: |
+          $app = Start-Process .\WinOptimizer.exe -PassThru
+          for ($i = 0; $i -lt 30 -and $app.MainWindowTitle -ne 'WinOptimizer'; $i++) { Start-Sleep 1; $app.Refresh() }
+          if ($app.HasExited -or $app.MainWindowTitle -ne 'WinOptimizer') { throw "The app did not open" }
+          Stop-Process $app
+      - name: Apply and undo every tweak on this throwaway PC
+        shell: cmd
+        env:
+          WINOPTIMIZER_TEST_LAPTOP: 1
+        run: .\SelfTest.exe --apply-and-undo
       - name: Attach exe to the release
+        if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

@@ -31,8 +31,10 @@ public static class Shell
                 var output = p.StandardOutput.ReadToEnd();
                 p.WaitForExit();
                 text = (err.Result + " " + output).Trim();
+                // Not errors: the service is already running (1056), already stopped (1062) or not on this PC (1060).
+                bool fine = p.ExitCode == 0 || cmd.StartsWith("sc ") && (p.ExitCode == 1056 || p.ExitCode == 1060 || p.ExitCode == 1062);
                 // PowerShell can exit 0 after an error, so stderr counts as a failure too.
-                return p.ExitCode == 0 && err.Result.Trim() == "";
+                return fine && err.Result.Trim() == "";
             }
         }
         catch (Exception ex) { text = ex.Message; return false; }
