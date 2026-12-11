@@ -26,6 +26,7 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 | Gaming & GPU | Hardware-accelerated GPU scheduling | Lower GPU latency, slightly more FPS |
 | Gaming & GPU | Disable Game DVR background recording | Frees FPS and RAM |
 | Gaming & GPU | Give games CPU & GPU priority | Multimedia scheduler favours games |
+| Latency & input | Optimize windowed games *(Windows 11)* | Less delay in borderless and windowed DirectX 10/11 games |
 | Latency & input | Boost the app in front | Longer CPU time slices for the active window |
 | Latency & input | Turn off mouse acceleration | 1:1 aim |
 | Latency & input | Disable Nagle's algorithm | Small packets sent immediately |
@@ -50,6 +51,9 @@ The Microsoft Store, Edge, Xbox apps (needed for Game Pass / Game Bar), Photos, 
 
 **PC check** finds problems no tweak can fix: a monitor below its top refresh rate, desktop memory below its rated speed,
 Windows on a hard drive, a nearly full drive, or a slow Ethernet link. It also shows RAM use before and after.
+
+**Game Boost...** closes the apps you pick before you play and remembers your choice. It asks them to close, so they can still offer to save,
+and only force-closes one if you agree.
 
 **Automatic power** runs a small helper (about 20 MB of RAM, no admin rights) from `C:\Program Files\WinOptimizer`. It recognizes games
 from Steam, Xbox, Epic, Riot, GOG, EA, Ubisoft and Roblox folders, plus any game Windows already knows. If it misses one, add it with **Set game GPU...**.

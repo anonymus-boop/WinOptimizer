@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 public class MainForm : Form
 {
-    static readonly Color Bg = Color.FromArgb(12, 12, 12), Side = Color.FromArgb(20, 20, 20),
+    internal static readonly Color Bg = Color.FromArgb(12, 12, 12), Side = Color.FromArgb(20, 20, 20),
         Card = Color.FromArgb(28, 28, 28), CardHover = Color.FromArgb(38, 38, 38),
         Fg = Color.FromArgb(240, 240, 240), Muted = Color.FromArgb(160, 160, 160),
         Accent = Color.FromArgb(225, 225, 225), AccentHot = Color.White, Off = Color.FromArgb(64, 64, 64);
@@ -31,7 +31,7 @@ public class MainForm : Form
     readonly float scale;
     int hover = -1;
 
-    int P(int px) { return (int)Math.Round(px * scale); }   // DPI-scale a 96-dpi pixel size
+    internal int P(int px) { return (int)Math.Round(px * scale); }   // DPI-scale a 96-dpi pixel size
 
     public MainForm()
     {
@@ -124,8 +124,9 @@ public class MainForm : Form
         foreach (var t in Tweaks.All) if (!groups.Contains(t.Group)) groups.Add(t.Group);
         foreach (var g in groups) { var n = new Nav(g, this); navs.Add(n); inputs.Add(n); navPanel.Controls.Add(n); }
 
-        var extras = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(140), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side };
+        var extras = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(184), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side };
         foreach (var b in new[] {
+            Btn("Game Boost...", false, delegate { using (var d = new GameBoost(this)) if (d.ShowDialog(this) == DialogResult.OK) Log(d.Result); }),
             Btn("Set game GPU...", false, delegate { SetGameGpu(); }),
             Btn("Startup apps...", false, delegate { Process.Start("ms-settings:startupapps"); }),
             Btn("Restart PC", false, delegate
@@ -189,19 +190,11 @@ public class MainForm : Form
                 string old = k.GetValue(d.FileName) as string, game = Path.GetFileName(d.FileName);
                 bool on = (old ?? "").Contains("GpuPreference=2;");
                 if (on && MessageBox.Show(this, game + " already uses the most powerful GPU. Let Windows choose again?", "WinOptimizer", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-                string now = GpuPreference(old, !on);
+                string now = Tweaks.DirectXSetting(old, "GpuPreference", on ? null : "2");
                 if (now == "") k.DeleteValue(d.FileName, false); else k.SetValue(d.FileName, now);
                 Log(game + (on ? ": Windows chooses the GPU again." : ": will use the most powerful GPU (if the PC has two), and Automatic power now counts it as a game. Restart the game."));
             }
         }
-    }
-
-    // Windows keeps several settings in one string, e.g. "SwapEffectUpgradeEnable=1;GpuPreference=2;".
-    public static string GpuPreference(string old, bool powerful)
-    {
-        var parts = (old ?? "").Split(';').Where(p => p != "" && !p.StartsWith("GpuPreference=")).ToList();
-        if (powerful) parts.Add("GpuPreference=2");
-        return string.Concat(parts.Select(p => p + ";"));
     }
 
     void Changed()
@@ -302,7 +295,15 @@ public class MainForm : Form
         return p;
     }
 
+    // A button that is greyed out while tweaks are being applied.
     Button Btn(string text, bool primary, EventHandler onClick)
+    {
+        var b = MakeButton(text, primary, onClick);
+        inputs.Add(b);
+        return b;
+    }
+
+    internal Button MakeButton(string text, bool primary, EventHandler onClick)
     {
         var b = new Button
         {
@@ -315,7 +316,6 @@ public class MainForm : Form
         b.FlatAppearance.MouseOverBackColor = primary ? AccentHot : CardHover;
         b.FlatAppearance.MouseDownBackColor = primary ? Accent : Off;
         b.Click += onClick;
-        inputs.Add(b);
         return b;
     }
 
@@ -408,8 +408,13 @@ public class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        DarkTitleBar(Handle);
+    }
+
+    internal static void DarkTitleBar(IntPtr window)
+    {
         int dark = 1;
-        DwmSetWindowAttribute(Handle, 20, ref dark, 4);   // dark title bar (Win10 20H1+ / Win11); ignored elsewhere
+        DwmSetWindowAttribute(window, 20, ref dark, 4);   // Win10 20H1+ / Win11; ignored elsewhere
     }
 
     class RowList : ListBox
@@ -439,7 +444,7 @@ public class MainForm : Form
             DoubleBuffered = true;
             Cursor = Cursors.Hand;
             Font = f.Font;
-            Size = new Size(f.P(212), f.P(40));
+            Size = new Size(f.P(212), f.P(36));
             Margin = new Padding(0, 0, 0, f.P(2));
             TabStop = true;
         }

@@ -65,9 +65,11 @@ public static class AutoPower
         int pid;
         GetWindowThreadProcessId(GetForegroundWindow(), out pid);
         var path = PathOf(pid);
-        if (path != lastPath) { lastPath = path; lastIsGame = path != null && (InGameFolder(path) || KnownToWindows(path) || ChosenByUser(path)); }
+        if (path != lastPath) { lastPath = path; lastIsGame = path != null && IsGame(path); }
         return lastIsGame ? pid : 0;
     }
+
+    public static bool IsGame(string path) { return InGameFolder(path) || KnownToWindows(path) || ChosenByUser(path); }
 
     public static bool InGameFolder(string path)
     {
@@ -95,7 +97,7 @@ public static class AutoPower
             return k != null && (k.GetValue(path) as string ?? "").Contains("GpuPreference=2;");
     }
 
-    static string PathOf(int pid)
+    public static string PathOf(int pid)
     {
         var process = OpenProcess(0x1000, false, pid);   // 0x1000 = may only ask its name
         if (process == IntPtr.Zero) return null;

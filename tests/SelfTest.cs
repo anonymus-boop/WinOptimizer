@@ -1,7 +1,9 @@
-// Usage: SelfTest.exe                       -> exit 0 if everything passes
-//        SelfTest.exe tweaks.png check.png  -> also renders the two main screens to PNGs
-// Changes no real settings: the Undo test uses its own throw-away key under HKEY_CURRENT_USER.
+// Usage: SelfTest.exe                                  -> exit 0 if everything passes
+//        SelfTest.exe tweaks.png check.png boost.png   -> also renders the screens to PNGs
+// Changes no real settings: the Undo test uses its own throw-away key under HKEY_CURRENT_USER,
+// and the Game Boost test only closes windows it opened itself.
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Linq;
@@ -17,8 +19,11 @@ static class SelfTest
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0].StartsWith("--window")) { TestWindow(args[0] == "--window-stubborn"); return 0; }
+
         foreach (var p in Tweaks.Validate()) Check(p, false);
-        GpuPreference();
+        DirectXSetting();
+        GameBoostAsksNicely();
         MemorySpeed();
         AutomaticPower();
         CaptureEveryTweak();
@@ -37,12 +42,34 @@ static class SelfTest
         Console.WriteLine("FAIL " + what);
     }
 
-    static void GpuPreference()
+    static void DirectXSetting()
     {
-        Check("gpu on", MainForm.GpuPreference(null, true) == "GpuPreference=2;");
-        Check("gpu on keeps other settings", MainForm.GpuPreference("SwapEffectUpgradeEnable=1;GpuPreference=1;", true) == "SwapEffectUpgradeEnable=1;GpuPreference=2;");
-        Check("gpu off keeps other settings", MainForm.GpuPreference("SwapEffectUpgradeEnable=1;GpuPreference=2;", false) == "SwapEffectUpgradeEnable=1;");
-        Check("gpu off", MainForm.GpuPreference("GpuPreference=2;", false) == "");
+        Check("setting added", Tweaks.DirectXSetting(null, "GpuPreference", "2") == "GpuPreference=2;");
+        Check("adding keeps other settings", Tweaks.DirectXSetting("SwapEffectUpgradeEnable=1;GpuPreference=1;", "GpuPreference", "2") == "SwapEffectUpgradeEnable=1;GpuPreference=2;");
+        Check("removing keeps other settings", Tweaks.DirectXSetting("SwapEffectUpgradeEnable=1;GpuPreference=2;", "GpuPreference", null) == "SwapEffectUpgradeEnable=1;");
+        Check("setting removed", Tweaks.DirectXSetting("GpuPreference=2;", "GpuPreference", null) == "");
+    }
+
+    // A polite app closes; one that refuses (like an unsaved document) must be reported and left alone.
+    static void GameBoostAsksNicely()
+    {
+        GameBoost.Find();   // must not crash on this PC's real apps
+        using (var polite = Process.Start(Application.ExecutablePath, "--window"))
+        using (var stubborn = Process.Start(Application.ExecutablePath, "--window-stubborn"))
+        {
+            for (int i = 0; i < 100 && (polite.MainWindowHandle == IntPtr.Zero || stubborn.MainWindowHandle == IntPtr.Zero); i++) { Thread.Sleep(100); polite.Refresh(); stubborn.Refresh(); }
+            var left = GameBoost.AskToClose(new[] { polite.ProcessName }, 4000);
+            Check("polite app closed", polite.HasExited);
+            Check("stubborn app not forced", !stubborn.HasExited && left.Count == 1 && left[0].Id == stubborn.Id);
+            foreach (var p in new[] { polite, stubborn }) if (!p.HasExited) p.Kill();
+        }
+    }
+
+    static void TestWindow(bool stubborn)
+    {
+        var f = new Form { Text = "WinOptimizer self-test", StartPosition = FormStartPosition.Manual, Location = new Point(-3000, -3000) };
+        f.FormClosing += delegate(object o, FormClosingEventArgs e) { e.Cancel = stubborn; };
+        Application.Run(f);
     }
 
     static void MemorySpeed()
@@ -95,7 +122,7 @@ static class SelfTest
         finally
         {
             Registry.CurrentUser.DeleteSubKeyTree(TestKey.Substring(5), false);
-            Registry.CurrentUser.DeleteSubKeyTree(Backup.Key, false);
+            Registry.CurrentUser.DeleteSubKeyTree(Backup.UndoKey, false);   // not the key above it: that holds your Game Boost choices
             Backup.Root = Registry.LocalMachine;
         }
     }
@@ -120,6 +147,13 @@ static class SelfTest
             f.ShowGroup(MainForm.CheckGroup);
             for (int i = 0; i < 80; i++) { Application.DoEvents(); Thread.Sleep(100); }   // the check runs in the background
             Save(f, files[1]);
+            if (files.Length < 3) return;
+            using (var boost = new GameBoost(f) { StartPosition = FormStartPosition.Manual, Location = new Point(-3000, -3000) })
+            {
+                boost.Show();
+                Application.DoEvents();
+                Save(boost, files[2]);
+            }
         }
     }
 

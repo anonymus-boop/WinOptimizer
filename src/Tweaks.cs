@@ -50,6 +50,23 @@ public static class Tweaks
             return k == null ? L() : k.GetSubKeyNames().SelectMany(n => L(Dword(path + "\\" + n, "TcpAckFrequency", "1"), Dword(path + "\\" + n, "TCPNoDelay", "1"))).ToArray();
     }
 
+    // Windows keeps several settings in one string, e.g. "SwapEffectUpgradeEnable=1;GpuPreference=2;". A null value removes the setting.
+    public static string DirectXSetting(string old, string name, string value)
+    {
+        var parts = (old ?? "").Split(';').Where(p => p != "" && !p.StartsWith(name + "=")).ToList();
+        if (value != null) parts.Add(name + "=" + value);
+        return string.Concat(parts.Select(p => p + ";"));
+    }
+
+    // The "Optimizations for windowed games" switch in Settings > System > Display > Graphics. Windows 11 only.
+    static string[] WindowedGames(string value)
+    {
+        if (Convert.ToInt32(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber", "0")) < 22000) return L();
+        const string key = @"Software\Microsoft\DirectX\UserGpuPreferences", name = "DirectXUserGlobalSettings";
+        using (var k = Registry.CurrentUser.OpenSubKey(key))
+            return L(Str(@"HKCU\" + key, name, DirectXSetting(k == null ? null : k.GetValue(name) as string, "SwapEffectUpgradeEnable", value)));
+    }
+
     // Removes a preinstalled Store app for all users and stops it coming back for new users.
     // Undo reinstalls it from the Microsoft Store via winget when the Store still has it.
     static Tweak App(string name, bool recommended, string desc, string package, string storeId)
@@ -131,6 +148,10 @@ public static class Tweaks
             L(Dword(@"HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity", "Enabled", "1"))),
 
         // ---------- Latency & input ----------
+        IfAny(new Tweak("Latency & input", "Optimize windowed games", true,
+            "Less delay in borderless and windowed DirectX 10/11 games. Restart the game.",
+            WindowedGames("1"),
+            WindowedGames(null))),
         new Tweak("Latency & input", "Boost the app in front", true,
             "Gives the active window (your game) longer, higher-priority CPU time slices. Snappier feel.",
             L(Dword(@"HKLM\SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation", "38")),
