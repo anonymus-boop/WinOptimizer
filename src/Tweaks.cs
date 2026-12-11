@@ -33,6 +33,10 @@ public static class Tweaks
 
     public const string RestorePoint = "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Enable-ComputerRestore -Drive ($env:SystemDrive + '\\'); Checkpoint-Computer -Description 'WinOptimizer' -RestorePointType MODIFY_SETTINGS\"";
 
+    // Real adapters that have DNS settings. Some do not, e.g. one handed over to a virtual machine.
+    const string DnsCapable = "Get-NetAdapter -Physical | Where-Object { Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ErrorAction SilentlyContinue }";
+    public const string DnsAdapters = DnsCapable + " | Where-Object Status -eq 'Up'";
+
     public static string Dword(string key, string name, string value) { return "reg add \"" + key + "\" /v \"" + name + "\" /t REG_DWORD /d " + value + " /f"; }
     public static string Str(string key, string name, string value) { return "reg add \"" + key + "\" /v \"" + name + "\" /t REG_SZ /d \"" + value + "\" /f"; }
     public static string Del(string key, string name) { return "reg delete \"" + key + "\" /v \"" + name + "\" /f"; }
@@ -184,8 +188,8 @@ public static class Tweaks
             Nic.Set(false, true, "*InterruptModeration=0"))),
         new Tweak("Network", "Cloudflare DNS 1.1.1.1", true,
             "Faster, private website lookups (browser feels quicker). Does not change in-game ping itself.",
-            L(Ps("Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1','2606:4700:4700::1111','2606:4700:4700::1001') }; Clear-DnsClientCache")),
-            L(Ps("Get-NetAdapter -Physical | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses }; Clear-DnsClientCache"))),
+            L(Ps(DnsAdapters + " | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('1.1.1.1','1.0.0.1','2606:4700:4700::1111','2606:4700:4700::1001') }; Clear-DnsClientCache")),
+            L(Ps(DnsCapable + " | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses }; Clear-DnsClientCache"))),
         new Tweak("Network", "Remove network throttling", true,
             "Windows limits network packets while media plays; this turns that limit off.",
             L(Dword(MM, "NetworkThrottlingIndex", "0xffffffff")),

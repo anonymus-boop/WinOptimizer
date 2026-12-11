@@ -185,6 +185,12 @@ static class SelfTest
             var start = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\" + m.Groups[1].Value, "Start", null);
             Check("no effect: " + cmd, start == null || Equals(start, 4));   // null = this Windows does not have the service
         }
+        if (cmd.Contains("Set-DnsClientServerAddress"))
+        {
+            var dns = Backup.DnsUndo().ToList();
+            Console.WriteLine("     " + dns.Count + " adapter(s) with DNS settings");
+            Check("no effect: " + cmd, dns.All(c => c.Contains("'1.1.1.1'")));
+        }
         if ((m = Regex.Match(cmd, "^powercfg -setactive ([0-9a-f-]{36})$")).Success)
             Check("no effect: " + cmd, Equals(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", "ActivePowerScheme", null), m.Groups[1].Value));
     }

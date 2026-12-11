@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text;
@@ -98,8 +97,8 @@ public static class Backup
                 undo.Add("powercfg -setactive " + plan);
                 if (plan != Tweaks.OUR_PLAN) undo.Add("powercfg -delete " + Tweaks.OUR_PLAN);
             }
-            else if (cmd == "powercfg -h off" && Equals(Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled", 1), 0))
-                undo.Add("echo Hibernation was already off - nothing to undo.");
+            else if (cmd == "powercfg -h off")
+                undo.Add(IsPwrHibernateAllowed() ? "powercfg -h on" : "echo Hibernation was already off - nothing to undo.");
             else if (cmd == Tweaks.AutoInstall)
                 undo.Add(Tweaks.AutoRemove);
             else if (cmd.Contains("Set-DnsClientServerAddress"))
@@ -140,6 +139,7 @@ public static class Backup
         return (string)Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", "ActivePowerScheme", Tweaks.BALANCED);
     }
 
+    [DllImport("powrprof.dll")] [return: MarshalAs(UnmanagedType.U1)] static extern bool IsPwrHibernateAllowed();
     [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, ref Guid plan, ref Guid group, ref Guid setting, out uint value);
     [DllImport("powrprof.dll")] static extern uint PowerReadDCValueIndex(IntPtr root, ref Guid plan, ref Guid group, ref Guid setting, out uint value);
 
@@ -154,20 +154,21 @@ public static class Backup
         return Tweaks.Ps("powercfg -set" + acdc + "valueindex " + plan + " " + group + " " + setting + " " + value + " 2>$null; exit 0");
     }
 
-    static IEnumerable<string> DnsUndo()
+    public static IEnumerable<string> DnsUndo()
     {
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        string ids;
+        if (!Shell.Run(Tweaks.Ps(Tweaks.DnsAdapters + " | ForEach-Object InterfaceGuid"), out ids)) throw new InvalidOperationException(ids);
+        foreach (var id in ids.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
         {
-            if (nic.OperationalStatus != OperationalStatus.Up || !Nic.All.Any(n => n.Id.Equals(nic.Id, StringComparison.OrdinalIgnoreCase))) continue;
             var servers = new List<string>();
             foreach (var ip in new[] { "Tcpip", "Tcpip6" })   // empty = automatic (from the router)
-                using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + ip + @"\Parameters\Interfaces\" + nic.Id))
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + ip + @"\Parameters\Interfaces\" + id))
                 {
                     IPAddress a;
                     var list = k == null ? "" : Convert.ToString(k.GetValue("NameServer"));
                     servers.AddRange(list.Split(',', ' ').Where(x => IPAddress.TryParse(x, out a)));
                 }
-            yield return Tweaks.Ps("Get-NetAdapter -Physical | Where-Object InterfaceGuid -eq '" + nic.Id + "' | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses" +
+            yield return Tweaks.Ps("Get-NetAdapter -Physical | Where-Object InterfaceGuid -eq '" + id + "' | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ResetServerAddresses" +
                 (servers.Count == 0 ? "" : "; Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses ('" + string.Join("','", servers) + "')") + " }; Clear-DnsClientCache");
         }
     }
