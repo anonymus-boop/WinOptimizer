@@ -12,10 +12,10 @@ using Microsoft.Win32;
 
 public class MainForm : Form
 {
-    static readonly Color Bg = Color.FromArgb(22, 22, 28), Side = Color.FromArgb(28, 28, 36),
-        Card = Color.FromArgb(34, 34, 43), CardHover = Color.FromArgb(42, 42, 53),
-        Fg = Color.FromArgb(237, 237, 242), Muted = Color.FromArgb(154, 154, 174),
-        Accent = Color.FromArgb(124, 92, 255), AccentHot = Color.FromArgb(143, 117, 255), Off = Color.FromArgb(58, 58, 72);
+    static readonly Color Bg = Color.FromArgb(12, 12, 12), Side = Color.FromArgb(20, 20, 20),
+        Card = Color.FromArgb(28, 28, 28), CardHover = Color.FromArgb(38, 38, 38),
+        Fg = Color.FromArgb(240, 240, 240), Muted = Color.FromArgb(160, 160, 160),
+        Accent = Color.FromArgb(225, 225, 225), AccentHot = Color.White, Off = Color.FromArgb(64, 64, 64);
     const string AllGroups = "All tweaks";
     public const string CheckGroup = "PC check";
     const TextFormatFlags TextFlags = TextFormatFlags.NoPrefix | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
@@ -257,7 +257,7 @@ public class MainForm : Form
             bool on = chosen.Contains(t);
             using (var path = Round(sw, P(11))) using (var b = new SolidBrush(on ? Accent : Off)) g.FillPath(b, path);
             int k = P(16);
-            using (var b = new SolidBrush(on ? Color.White : Color.FromArgb(170, 170, 186)))
+            using (var b = new SolidBrush(on ? Bg : Color.FromArgb(170, 170, 170)))
                 g.FillEllipse(b, on ? sw.Right - k - P(3) : sw.X + P(3), sw.Y + P(3), k, k);
         }
         else using (var b = new SolidBrush(mark)) g.FillEllipse(b, sw.X + P(13), sw.Y + P(3), P(16), P(16));
@@ -269,9 +269,9 @@ public class MainForm : Form
         TextRenderer.DrawText(g, desc, Font, new Rectangle(x, card.Y + P(32), w, P(22)), Muted, TextFlags);
 
         int bx = x + nameW + P(8);
-        if (f != null) { Badge(g, f.Level == Level.Fix ? "FIX THIS" : f.Level == Level.Ok ? "OK" : "INFO", bx, card.Y + P(12), Color.FromArgb(44, 44, 56), mark); return; }
-        if (t.Recommended) bx = Badge(g, "RECOMMENDED", bx, card.Y + P(12), Color.FromArgb(48, 124, 92, 255), Color.FromArgb(178, 160, 255));
-        if (title.Text == AllGroups) Badge(g, t.Group.ToUpperInvariant(), bx, card.Y + P(12), Color.FromArgb(44, 44, 56), Muted);
+        if (f != null) { Badge(g, f.Level == Level.Fix ? "FIX THIS" : f.Level == Level.Ok ? "OK" : "INFO", bx, card.Y + P(12), Color.FromArgb(46, 46, 46), mark); return; }
+        if (t.Recommended) bx = Badge(g, "RECOMMENDED", bx, card.Y + P(12), Color.FromArgb(70, 70, 70), Fg);
+        if (title.Text == AllGroups) Badge(g, t.Group.ToUpperInvariant(), bx, card.Y + P(12), Color.FromArgb(46, 46, 46), Muted);
     }
 
     int Badge(Graphics g, string text, int x, int y, Color back, Color fore)
@@ -301,7 +301,7 @@ public class MainForm : Form
         {
             Text = text, UseMnemonic = false, FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
             AutoSize = true, MinimumSize = new Size(0, P(38)), Padding = new Padding(P(12), 0, P(12), 0), Margin = new Padding(0, 0, P(8), 0),
-            BackColor = primary ? Accent : Card, ForeColor = Fg,
+            BackColor = primary ? Accent : Card, ForeColor = primary ? Bg : Fg,
             Font = primary ? new Font("Segoe UI Semibold", 10f) : Font
         };
         b.FlatAppearance.BorderSize = 0;
@@ -320,7 +320,7 @@ public class MainForm : Form
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var path = Round(new Rectangle(2, 2, 60, 60), 14)) using (var b = new SolidBrush(Accent)) g.FillPath(b, path);
-            g.FillPolygon(Brushes.White, new[] { new Point(36, 8), new Point(16, 36), new Point(30, 36), new Point(26, 56), new Point(48, 26), new Point(34, 26) });
+            using (var b = new SolidBrush(Bg)) g.FillPolygon(b, new[] { new Point(36, 8), new Point(16, 36), new Point(30, 36), new Point(26, 56), new Point(48, 26), new Point(34, 26) });
             return Icon.FromHandle(bmp.GetHicon());
         }
     }
@@ -434,12 +434,12 @@ public class MainForm : Form
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(Selected ? Color.FromArgb(40, 36, 66) : hot || Focused ? Color.FromArgb(36, 36, 46) : Side);
+            g.Clear(Selected ? Color.FromArgb(44, 44, 44) : hot || Focused ? Color.FromArgb(32, 32, 32) : Side);
             if (Selected) using (var b = new SolidBrush(Accent)) g.FillRectangle(b, 0, form.P(9), form.P(3), Height - form.P(18));
             var r = new Rectangle(form.P(14), 0, Width - form.P(26), Height);
             string n = form.CountText(Group);
             int countW = TextRenderer.MeasureText(g, n, Font, Size.Empty, TextFormatFlags.NoPrefix).Width;
-            TextRenderer.DrawText(g, Group, Font, new Rectangle(r.X, 0, r.Width - countW - form.P(6), Height), Selected ? Fg : Color.FromArgb(200, 200, 214), TextFlags);
+            TextRenderer.DrawText(g, Group, Font, new Rectangle(r.X, 0, r.Width - countW - form.P(6), Height), Selected ? Fg : Color.FromArgb(200, 200, 200), TextFlags);
             TextRenderer.DrawText(g, n, Font, r, Muted, TextFormatFlags.NoPrefix | TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
         }
     }
