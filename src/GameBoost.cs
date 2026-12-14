@@ -53,11 +53,25 @@ public class GameBoost : Form
         list.ForeColor = MainForm.Fg;
         list.IntegralHeight = false;
         list.Dock = DockStyle.Fill;
-        foreach (var app in Find()) list.Items.Add(app, saved.Contains(app.Process));
+        list.AccessibleName = "Apps to close";
 
-        var intro = new Label { Text = "Tick the apps you don't need while playing. Your choice is remembered.\nKeep your game's launcher (Steam, Epic...) open.", Dock = DockStyle.Top, Height = main.P(52), ForeColor = MainForm.Muted };
+        const string howTo = "Tick the apps you don't need while playing. Your choice is remembered.\nKeep your game's launcher (Steam, Epic...) open.";
+        var intro = new Label { Text = "Looking for your open apps...", Dock = DockStyle.Top, Height = main.P(52), ForeColor = MainForm.Muted };
+        var close = main.MakeButton("Close ticked apps", true, CloseTicked);
+        close.Enabled = false;
+        Shown += async delegate
+        {
+            try
+            {
+                var found = await Task.Run(new Func<List<App>>(Find));
+                foreach (var app in found) list.Items.Add(app, saved.Contains(app.Process));
+                intro.Text = found.Count == 0 ? "No apps to close: everything open is a game or part of Windows." : howTo;
+                close.Enabled = found.Count > 0;
+            }
+            catch (Exception ex) { intro.Text = "Could not list your apps: " + ex.Message; }
+        };
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = main.P(52), Padding = new Padding(0, main.P(14), 0, 0) };
-        buttons.Controls.Add(main.MakeButton("Close ticked apps", true, CloseTicked));
+        buttons.Controls.Add(close);
         buttons.Controls.Add(main.MakeButton("Add desktop shortcut", false, AddShortcut));
         buttons.Controls.Add(main.MakeButton("Cancel", false, delegate { Close(); }));
         Controls.Add(list);   // WinForms docks the first-added control last, so Fill goes first
@@ -94,7 +108,7 @@ public class GameBoost : Form
         var saved = Saved();
         if (saved.Length == 0) { MessageBox.Show("First open WinOptimizer, click Game Boost and tick the apps to close.", "Game Boost"); return; }
         var apps = Find().Where(a => saved.Contains(a.Process)).ToList();
-        Finish(null, apps, AskToClose(apps.Select(a => a.Process), 6000));
+        MessageBox.Show(apps.Count == 0 ? "None of your chosen apps are open." : Finish(null, apps, AskToClose(apps.Select(a => a.Process), 6000)), "Game Boost");
     }
 
     async void CloseTicked(object sender, EventArgs e)

@@ -31,7 +31,16 @@ public class MainForm : Form
     readonly List<Control> inputs = new List<Control>();
     readonly Font nameFont = new Font("Segoe UI Semibold", 10.5f), badgeFont = new Font("Segoe UI", 7f, FontStyle.Bold);
     readonly float scale;
-    int hover = -1;
+    int hover = -1, lookToken, badgeLimit;   // lookToken: newest PC check or ping test, so older results are dropped
+    string tipText;
+    readonly Dictionary<int, float> glow = new Dictionary<int, float>();   // hover fade per row, 0 to 1
+    readonly Timer fade = new Timer { Interval = 16 };
+    readonly ToolTip tip = new ToolTip { OwnerDraw = true, InitialDelay = 400, ReshowDelay = 100, AutoPopDelay = 15000 };
+
+    internal static Size Fit(Size wanted, Rectangle area, int margin)
+    {
+        return new Size(Math.Min(wanted.Width, area.Width - margin), Math.Min(wanted.Height, area.Height - margin));
+    }
 
     internal int P(int px) { return (int)Math.Round(px * scale); }   // DPI-scale a 96-dpi pixel size
 
@@ -42,8 +51,9 @@ public class MainForm : Form
         Font = new Font("Segoe UI", 9.5f);
         BackColor = Bg;
         ForeColor = Fg;
-        ClientSize = new Size(P(1120), P(740));
-        MinimumSize = new Size(P(900), P(600));
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;   // on a small screen the window must not run off the edge
+        ClientSize = Fit(new Size(P(1120), P(740)), area, P(60));
+        MinimumSize = new Size(Math.Min(P(900), area.Width), Math.Min(P(700), area.Height));   // tall enough that the sidebar needs no scrollbar
         StartPosition = FormStartPosition.CenterScreen;
         Icon = new Icon(typeof(MainForm).Assembly.GetManifestResourceStream("app.ico"));
 
@@ -69,9 +79,24 @@ public class MainForm : Form
         list.MouseDown += delegate(object o, MouseEventArgs e) { int i = RowAt(e.Location); if (i >= 0 && e.Button == MouseButtons.Left) Toggle(i); };
         list.MouseMove += delegate(object o, MouseEventArgs e) { SetHover(RowAt(e.Location)); };
         list.MouseLeave += delegate { SetHover(-1); };
-        list.KeyDown += delegate(object o, KeyEventArgs e) { if (e.KeyCode == Keys.Space && list.SelectedIndex >= 0) { Toggle(list.SelectedIndex); e.Handled = true; } };
+        list.KeyDown += delegate(object o, KeyEventArgs e) { if ((e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) && list.SelectedIndex >= 0) { Toggle(list.SelectedIndex); e.Handled = true; } };
         list.HandleCreated += delegate { SetWindowTheme(list.Handle, "DarkMode_Explorer", null); };
+        list.AccessibleName = "Tweaks";
         inputs.Add(list);
+
+        fade.Tick += FadeStep;
+        Disposed += delegate { fade.Dispose(); tip.Dispose(); };
+        tip.Popup += delegate(object o, PopupEventArgs e)
+        {
+            var size = TextRenderer.MeasureText(tipText ?? "", Font, new Size(P(420), 0), TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
+            e.ToolTipSize = new Size(size.Width + P(24), size.Height + P(16));
+        };
+        tip.Draw += delegate(object o, DrawToolTipEventArgs e)
+        {
+            using (var b = new SolidBrush(CardHover)) e.Graphics.FillRectangle(b, e.Bounds);
+            using (var pen = new Pen(Off)) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
+            TextRenderer.DrawText(e.Graphics, e.ToolTipText, Font, new Rectangle(P(12), P(8), e.Bounds.Width - P(24), e.Bounds.Height - P(16)), Fg, TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
+        };
 
         log.Multiline = true;
         log.ReadOnly = true;
@@ -124,8 +149,14 @@ public class MainForm : Form
         var groups = new List<string> { CheckGroup, PingGroup, AllGroups };
         foreach (var t in Tweaks.All) if (!groups.Contains(t.Group)) groups.Add(t.Group);
         foreach (var g in groups) { var n = new Nav(g, this); navs.Add(n); inputs.Add(n); navPanel.Controls.Add(n); }
+        navPanel.AutoScroll = false;   // the usual way to get only an up-and-down scrollbar: switch off the sideways one, then back on
+        navPanel.HorizontalScroll.Enabled = false;
+        navPanel.HorizontalScroll.Visible = false;
+        navPanel.HorizontalScroll.Maximum = 0;
+        navPanel.AutoScroll = true;
+        navPanel.ClientSizeChanged += delegate { foreach (var n in navs) n.Width = navPanel.ClientSize.Width; };   // a scrollbar must not add a sideways one
 
-        var extras = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(184), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side };
+        var extras = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(152), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Side };
         foreach (var b in new[] {
             Btn("Game Boost...", false, delegate { using (var d = new GameBoost(this)) if (d.ShowDialog(this) == DialogResult.OK) Log(d.Result); }),
             Btn("Set game GPU...", false, delegate { SetGameGpu(); }),
@@ -137,9 +168,10 @@ public class MainForm : Form
             }) })
         {
             b.AutoSize = false;
-            b.Size = new Size(P(212), P(38));
+            b.MinimumSize = Size.Empty;   // MakeButton asks for 38 px, which would beat the 34 px these need to fit
+            b.Size = new Size(P(212), P(34));
             b.TextAlign = ContentAlignment.MiddleLeft;
-            b.Margin = new Padding(0, 0, 0, P(6));
+            b.Margin = new Padding(0, 0, 0, P(4));
             extras.Controls.Add(b);
         }
 
@@ -149,7 +181,7 @@ public class MainForm : Form
         tagline.ForeColor = Muted;
         tagline.LinkColor = tagline.ActiveLinkColor = Color.FromArgb(255, 176, 64);
         tagline.Dock = DockStyle.Top;
-        tagline.Height = P(34);
+        tagline.Height = P(28);
         tagline.LinkClicked += delegate { Process.Start("explorer.exe", Updates.Page); };   // through Explorer, so the browser does not get this app's admin rights
         var brand = new Label { Text = "WinOptimizer", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Fg, Dock = DockStyle.Top, Height = P(36) };
         side.Controls.Add(navPanel);
@@ -175,16 +207,20 @@ public class MainForm : Form
 
     async void FindActive()
     {
-        await Task.Run(delegate
+        try
         {
-            Backup.ForgetApps();
-            foreach (var t in Tweaks.All.OrderBy(t => t.Package != null || t.Name.StartsWith("Cloudflare")))   // the slow ones last
+            await Task.Run(delegate
             {
-                var tweak = t;
-                bool on = Backup.IsOn(t);
-                Ui(delegate { if (on ? active.Add(tweak) : active.Remove(tweak)) list.Invalidate(); });
-            }
-        });
+                Backup.ForgetApps();
+                foreach (var t in Tweaks.All.OrderBy(t => t.Package != null || t.Name.StartsWith("Cloudflare")))   // the slow ones last
+                {
+                    var tweak = t;
+                    bool on = Backup.IsOn(t);
+                    Ui(delegate { if (on ? active.Add(tweak) : active.Remove(tweak)) list.Invalidate(); });
+                }
+            });
+        }
+        catch (Exception ex) { Log("Could not check which tweaks are already on: " + ex.Message); }   // only the ON tags are missing
     }
 
     // Removing apps is never preselected: only on the Remove apps page does this tick the rarely used ones.
@@ -204,6 +240,9 @@ public class MainForm : Form
         foreach (var t in Tweaks.All) if (group == AllGroups || t.Group == group) list.Items.Add(t);
         list.EndUpdate();
         hover = -1;
+        glow.Clear();
+        lookToken++;
+        list.Placeholder = "";
         foreach (var n in navs) { n.Selected = n.Group == group; n.Invalidate(); }
         Changed();
         if (group == CheckGroup) ShowFindings(PcCheck.Run, "Checking your PC...");
@@ -212,12 +251,24 @@ public class MainForm : Form
 
     async void ShowFindings(Func<List<Finding>> look, string busy)
     {
+        int me = ++lookToken;
         var page = title.Text;
         count.Text = busy;
-        var found = await Task.Run(look);
-        if (title.Text != page) return;   // user moved on meanwhile
+        list.Placeholder = busy;
+        list.Invalidate();
+        List<Finding> found;
+        bool failed = false;
+        try { found = await Task.Run(look); }
+        catch (Exception ex)
+        {
+            failed = true;
+            found = new List<Finding> { new Finding(Level.Info, page, "Could not run: " + ex.GetBaseException().Message.Trim()) };
+        }
+        if (me != lookToken) return;   // the user moved on, or ran it again
+        list.Placeholder = "";
         list.Items.Clear();
         foreach (var f in found) list.Items.Add(f);
+        if (failed) { count.Text = "Something went wrong. Click " + page + " to try again."; return; }
         if (page == PingGroup) { count.Text = "Lower is better. Jitter is how much your ping jumps around. Click Ping test to run it again."; return; }
         int fix = found.Count(f => f.Level == Level.Fix);
         count.Text = fix == 0 ? "No problems found." : fix + (fix == 1 ? " thing" : " things") + " to fix. This can help more than all the tweaks.";
@@ -273,10 +324,41 @@ public class MainForm : Form
     void SetHover(int i)
     {
         if (i == hover) return;
-        int old = hover;
         hover = i;
-        if (old >= 0 && old < list.Items.Count) list.Invalidate(list.GetItemRectangle(old));
-        if (i >= 0) list.Invalidate(list.GetItemRectangle(i));
+        if (i >= 0 && !glow.ContainsKey(i)) glow[i] = 0f;
+        fade.Start();
+        var text = i >= 0 ? Truncated(i) : null;
+        if (text != tipText) { tipText = text; tip.Hide(list); tip.SetToolTip(list, text); }
+    }
+
+    // Fades the hovered row in and the one the mouse left out, about 100 ms. Each row is painted whole, so it does not flicker.
+    void FadeStep(object sender, EventArgs e)
+    {
+        bool moving = false;
+        foreach (var i in glow.Keys.ToList())
+        {
+            float target = i == hover ? 1f : 0f, now = glow[i];
+            now = Math.Abs(target - now) <= 0.25f ? target : now + (target > now ? 0.25f : -0.25f);
+            if (now == 0f) glow.Remove(i); else { glow[i] = now; moving |= now != target; }
+            if (i < list.Items.Count) list.Invalidate(list.GetItemRectangle(i));
+        }
+        if (!moving) fade.Stop();
+    }
+
+    float Glow(int i) { float v; return glow.TryGetValue(i, out v) ? v : 0f; }
+
+    static Color Mix(Color a, Color b, float t)
+    {
+        return Color.FromArgb(a.R + (int)((b.R - a.R) * t), a.G + (int)((b.G - a.G) * t), a.B + (int)((b.B - a.B) * t));
+    }
+
+    // The whole description of a row that is too narrow to show it all, else null (then there is no tooltip).
+    string Truncated(int i)
+    {
+        var t = list.Items[i] as Tweak;
+        var f = list.Items[i] as Finding;
+        string desc = t != null ? t.Desc : f != null ? f.Desc : null;
+        return desc != null && TextRenderer.MeasureText(desc, Font, Size.Empty, TextFormatFlags.NoPrefix).Width > list.ClientSize.Width - P(102) ? desc : null;
     }
 
     void DrawRow(Graphics g, DrawItemEventArgs e, Rectangle row)
@@ -287,9 +369,10 @@ public class MainForm : Form
         g.Clear(Bg);
 
         var card = new Rectangle(row.X, row.Y + P(3), row.Width - P(6), row.Height - P(6));
+        badgeLimit = card.Right - P(14);
         using (var path = Round(card, P(10)))
         {
-            using (var b = new SolidBrush(e.Index == hover ? CardHover : Card)) g.FillPath(b, path);
+            using (var b = new SolidBrush(Mix(Card, CardHover, Glow(e.Index)))) g.FillPath(b, path);
             if (list.Focused && e.Index == list.SelectedIndex && (e.State & DrawItemState.NoFocusRect) == 0)   // focus ring, for keyboard users only
                 using (var pen = new Pen(Color.FromArgb(150, Accent), P(1))) g.DrawPath(pen, path);
         }
@@ -323,6 +406,7 @@ public class MainForm : Form
     {
         var size = TextRenderer.MeasureText(g, text, badgeFont, Size.Empty, TextFormatFlags.NoPrefix);
         var r = new Rectangle(x, y, size.Width + P(4), P(17));
+        if (r.Right > badgeLimit) return x;   // on a narrow window a badge that does not fit is left out, not cut off
         using (var path = Round(r, P(8))) using (var b = new SolidBrush(back)) g.FillPath(b, path);
         TextRenderer.DrawText(g, text, badgeFont, r, fore, TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         return r.Right + P(6);
@@ -430,13 +514,20 @@ public class MainForm : Form
         return ok;
     }
 
-    void Ui(Action a) { if (InvokeRequired) BeginInvoke(a); else a(); }
+    void Ui(Action a)
+    {
+        try { if (InvokeRequired) BeginInvoke(a); else a(); }
+        catch (InvalidOperationException) { }   // the window was closed while something still ran (includes ObjectDisposedException)
+    }
     void Log(string line) { Ui(delegate { log.AppendText(line + "\r\n"); }); }
     void Status(string text) { Ui(delegate { status.Text = text; }); }
 
     // ---------- dark window chrome ----------
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
+
+    // Composited painting stops the flicker while the window is resized.
+    protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x02000000; return cp; } }
 
     protected override void OnHandleCreated(EventArgs e)
     {
@@ -452,13 +543,20 @@ public class MainForm : Form
 
     class RowList : ListBox
     {
+        public string Placeholder = "";   // shown while the list is empty, e.g. during a check
+
         protected override void WndProc(ref Message m)
         {
             if (m.Msg != 0x14) { base.WndProc(ref m); return; }   // 0x14 = WM_ERASEBKGND
             // Rows paint over themselves; wiping them first is what made the list flash. Only clear the space below the last one.
             int top = Items.Count == 0 ? 0 : Math.Max(0, GetItemRectangle(Items.Count - 1).Bottom);
             if (top < ClientSize.Height)
-                using (var g = Graphics.FromHdc(m.WParam)) using (var b = new SolidBrush(BackColor)) g.FillRectangle(b, 0, top, ClientSize.Width, ClientSize.Height - top);
+                using (var g = Graphics.FromHdc(m.WParam)) using (var b = new SolidBrush(BackColor))
+                {
+                    g.FillRectangle(b, 0, top, ClientSize.Width, ClientSize.Height - top);
+                    if (Items.Count == 0 && Placeholder != "")
+                        TextRenderer.DrawText(g, Placeholder, Font, new Rectangle(0, 0, ClientSize.Width, ClientSize.Height * 2 / 3), Muted, TextFormatFlags.NoPrefix | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                }
             m.Result = (IntPtr)1;
         }
     }
@@ -474,10 +572,12 @@ public class MainForm : Form
         public Nav(string group, MainForm f)
         {
             Group = group; form = f;
+            AccessibleName = group;
+            AccessibleRole = AccessibleRole.PushButton;
             DoubleBuffered = true;
             Cursor = Cursors.Hand;
             Font = f.Font;
-            Size = new Size(f.P(212), f.P(34));
+            Size = new Size(f.P(212), f.P(32));
             Margin = new Padding(0, 0, 0, f.P(2));
             TabStop = true;
         }

@@ -7,7 +7,11 @@ using System.Security.Principal;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("WinOptimizer")]
-[assembly: AssemblyVersion("1.5.0")]   // must match the release tag (v1.5.0): the update notice compares the two
+[assembly: AssemblyDescription("Gaming and speed tweaks for Windows 10 and 11")]
+[assembly: AssemblyCompany("anonymus-boop")]
+[assembly: AssemblyProduct("WinOptimizer")]
+[assembly: AssemblyCopyright("MIT License. github.com/anonymus-boop/WinOptimizer")]
+[assembly: AssemblyVersion("1.5.1")]   // must match the release tag (v1.5.1): the update notice compares the two
 
 static class Program
 {

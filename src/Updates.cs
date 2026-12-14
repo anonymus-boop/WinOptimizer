@@ -19,7 +19,7 @@ public static class Updates
             request.UserAgent = "WinOptimizer";
             using (var response = request.GetResponse()) return Newer(response.Headers["Location"], typeof(Updates).Assembly.GetName().Version);
         }
-        catch (WebException) { return null; }
+        catch (Exception) { return null; }   // only a notice: any failure just means "no update"
     }
 
     public static Version Newer(string address, Version mine)

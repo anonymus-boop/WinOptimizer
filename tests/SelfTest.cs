@@ -37,6 +37,7 @@ static class SelfTest
         GameBoostAsksNicely();
         MemorySpeed();
         PingResults();
+        WindowFits();
         NewerVersion();
         AutomaticPower();
         CaptureEveryTweak();
@@ -103,6 +104,15 @@ static class SelfTest
         Check("no answer", judge(new long[] { -1, -1 }) == Level.Info);
         Check("Resizable BAR off", PcCheck.Bar1("    FB Memory Usage\r\n        Total                 : 8192 MiB\r\n    BAR1 Memory Usage\r\n        Total                 : 256 MiB") == 256);
         Check("Resizable BAR unknown", PcCheck.Bar1("N/A") == 0);
+    }
+
+    static void WindowFits()
+    {
+        var wanted = new Size(1120, 740);
+        Check("big screen keeps the size", MainForm.Fit(wanted, new Rectangle(0, 0, 2560, 1400), 60) == wanted);
+        var small = MainForm.Fit(wanted, new Rectangle(0, 0, 1366, 728), 60);
+        Check("small screen shrinks the window", small.Width <= 1306 && small.Height <= 668);
+        Check("rows have names for screen readers", Tweaks.All.All(t => t.ToString() == t.Name) && new Finding(Level.Ok, "A", "b").ToString() == "A: b");
     }
 
     static void NewerVersion()
@@ -221,15 +231,15 @@ static class SelfTest
             using (var boost = new GameBoost(f) { StartPosition = FormStartPosition.Manual, Location = new Point(-3000, -3000) })
             {
                 boost.Show();
-                Application.DoEvents();
+                Wait(3000);   // it lists the open apps in the background
                 Save(boost, files[3]);
             }
         }
     }
 
-    static void Wait()
+    static void Wait(int ms = 10000)
     {
-        for (int i = 0; i < 100; i++) { Application.DoEvents(); Thread.Sleep(100); }
+        for (int i = 0; i < ms / 100; i++) { Application.DoEvents(); Thread.Sleep(100); }
     }
 
     static void Save(Form f, string file)

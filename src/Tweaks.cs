@@ -18,6 +18,8 @@ public class Tweak
     {
         Group = group; Name = name; Recommended = recommended; Desc = desc; Apply = apply; Undo = undo;
     }
+
+    public override string ToString() { return Name; }   // what a screen reader says for the row
 }
 
 public static class Tweaks

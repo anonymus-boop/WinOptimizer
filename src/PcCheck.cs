@@ -18,6 +18,7 @@ public class Finding
     public string Name, Desc;
     public Level Level;
     public Finding(Level level, string name, string desc) { Level = level; Name = name; Desc = desc; }
+    public override string ToString() { return Name + ": " + Desc; }
 }
 
 // Read-only look for problems no tweak can fix. Problems are listed first.

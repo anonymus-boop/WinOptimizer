@@ -14,6 +14,12 @@ lower input and network latency, faster-feeling desktop, and a real shutdown so 
 3. Recommended tweaks are already switched on, except removing apps: choose those yourself. Pick a category on the left to review them, click **Apply selected**, then **Restart PC**.
 4. Changed your mind? Switch on just that tweak and click **Undo selected**.
 
+### Windows says it's a virus?
+
+WinOptimizer is open source but not code-signed (a certificate costs money), and it changes system settings, so Defender sometimes flags it by mistake.
+Compare the file's SHA-256 with the one on the release page. If it matches, open **Windows Security > Virus & threat protection > Protection history**
+and choose **Restore**, then report it at <https://www.microsoft.com/wdsi/filesubmission> as "Incorrectly detected". All the code is in [`src/`](src).
+
 ## What it does
 
 | Group | Tweak | Why |
