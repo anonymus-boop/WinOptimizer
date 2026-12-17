@@ -11,7 +11,7 @@ using System.Windows.Forms;
 [assembly: AssemblyCompany("anonymus-boop")]
 [assembly: AssemblyProduct("WinOptimizer")]
 [assembly: AssemblyCopyright("MIT License. github.com/anonymus-boop/WinOptimizer")]
-[assembly: AssemblyVersion("1.5.1")]   // must match the release tag (v1.5.1): the update notice compares the two
+[assembly: AssemblyVersion("1.5.2")]   // must match the release tag (v1.5.2): the update notice compares the two
 
 static class Program
 {

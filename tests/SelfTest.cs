@@ -38,6 +38,7 @@ static class SelfTest
         MemorySpeed();
         PingResults();
         WindowFits();
+        StartupStartsNothing();
         NewerVersion();
         AutomaticPower();
         CaptureEveryTweak();
@@ -113,6 +114,15 @@ static class SelfTest
         var small = MainForm.Fit(wanted, new Rectangle(0, 0, 1366, 728), 60);
         Check("small screen shrinks the window", small.Width <= 1306 && small.Height <= 668);
         Check("rows have names for screen readers", Tweaks.All.All(t => t.ToString() == t.Name) && new Finding(Level.Ok, "A", "b").ToString() == "A: b");
+    }
+
+    // The ON tags run every time the app opens. They must not start cmd or PowerShell, which is what antivirus programs watch for.
+    static void StartupStartsNothing()
+    {
+        int before = Shell.Runs;
+        var on = Tweaks.All.Where(Backup.IsOn).Count();
+        Check("ON tags started " + (Shell.Runs - before) + " programs", Shell.Runs == before);
+        Console.WriteLine("     " + on + " tweaks already on, found without starting any program");
     }
 
     static void NewerVersion()

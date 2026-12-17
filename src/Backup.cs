@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text;
@@ -13,8 +14,11 @@ using Microsoft.Win32;
 public static class Shell
 {
     // Runs one cmd.exe line. True = it worked; text = everything it printed.
+    public static int Runs;   // how many times a program was started; the tests use it to prove the ON tags start none
+
     public static bool Run(string cmd, out string text)
     {
+        Runs++;
         try
         {
             var oem = Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
@@ -112,7 +116,7 @@ public static class Backup
     {
         try
         {
-            if (t.Package != null) return !Installed(t.Package);
+            if (t.Package != null) return !InstalledNow(t.Package);
             var states = t.Apply.Select(cmd => IsOn(cmd)).ToList();
             return states.Contains(true) && !states.Contains(false);
         }
@@ -145,11 +149,32 @@ public static class Backup
         if (cmd == "powercfg -h off")
             return !IsPwrHibernateAllowed();
         if (cmd.Contains("Set-DnsClientServerAddress"))
-        {
-            var dns = DnsUndo().ToList();
-            return dns.Count > 0 && dns.All(c => c.Contains("'1.1.1.1'"));
-        }
+            return DnsIsCloudflare();
         return null;
+    }
+
+    // The ON tags run every time the app opens, so these two read the registry: a hidden PowerShell at startup is what antivirus programs look for.
+    static bool InstalledNow(string package)
+    {
+        using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"))
+        {
+            if (k == null) return true;   // unknown: do not claim it is gone
+            var pattern = "^" + Regex.Escape(package).Replace("\\*", ".*") + "$";
+            return k.GetSubKeyNames().Any(n => Regex.IsMatch(n.Split('_')[0], pattern, RegexOptions.IgnoreCase));   // names look like Name_1.0.0.0_x64__publisher
+        }
+    }
+
+    // Does every connected Wi-Fi or Ethernet adapter use 1.1.1.1? null = there is no such adapter.
+    static bool? DnsIsCloudflare()
+    {
+        var ids = NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == OperationalStatus.Up && Nic.All.Any(x => x.Id.Equals(n.Id, StringComparison.OrdinalIgnoreCase))).Select(n => n.Id).ToList();
+        if (ids.Count == 0) return null;
+        return ids.All(id =>
+        {
+            using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\" + id))
+                return k != null && Convert.ToString(k.GetValue("NameServer")).Split(',', ' ').Contains("1.1.1.1");
+        });
     }
 
     static string RegistryUndo(string key, string name)
